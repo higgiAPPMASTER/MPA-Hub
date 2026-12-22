@@ -522,7 +522,7 @@ HOME_HTML = BASE_STYLE + """
       <div class="card" style="text-align:center">
         <div style="font-size:44px;margin-bottom:12px">⚾</div>
         <div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#fff;background:#1d4ed8;padding:3px 10px;border-radius:4px;display:inline-block;margin-bottom:10px">BASEBALL</div>
-        <h3 class="font-display" style="font-size:18px;margin-bottom:8px">MLB MoneyBall</h3>
+        <h3 class="font-display" style="font-size:18px;margin-bottom:8px">MLB Money Ball</h3>
         
       </div>
       <div class="card" style="text-align:center">
@@ -599,7 +599,7 @@ PRICING_HTML = BASE_STYLE + """
       <div style="font-size:64px;font-weight:900;color:#fff;line-height:1;font-family:'Playfair Display',serif">$50</div>
       <div style="color:#6b7280;font-size:13px;margin-bottom:28px">per month</div>
       <div style="text-align:left;margin-bottom:28px;display:flex;flex-direction:column;gap:10px">
-        <div style="display:flex;align-items:center;gap:8px;color:#d1d5db;font-size:13px"><span style="background:#1d4ed8;border-radius:3px;padding:1px 6px;font-size:9px;font-weight:700;color:#fff">MLB</span> MoneyBall</div>
+        <div style="display:flex;align-items:center;gap:8px;color:#d1d5db;font-size:13px"><span style="background:#1d4ed8;border-radius:3px;padding:1px 6px;font-size:9px;font-weight:700;color:#fff">MLB</span> Money Ball</div>
         <div style="display:flex;align-items:center;gap:8px;color:#d1d5db;font-size:13px"><span style="background:#15803d;border-radius:3px;padding:1px 6px;font-size:9px;font-weight:700;color:#fff">NHL</span> Money Shots</div>
         <div style="display:flex;align-items:center;gap:8px;color:#d1d5db;font-size:13px"><span style="background:#7e22ce;border-radius:3px;padding:1px 6px;font-size:9px;font-weight:700;color:#fff">NBA</span> Money Buckets</div>
         <div style="display:flex;align-items:center;gap:8px;color:#d1d5db;font-size:13px"><span style="background:#b45309;border-radius:3px;padding:1px 6px;font-size:9px;font-weight:700;color:#fff">NFL</span> Money Bombs</div>
@@ -766,7 +766,7 @@ DASHBOARD_HTML = BASE_STYLE + """
     <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
       <div style="font-size:52px">⚾</div>
       <span style="font-size:10px;font-weight:700;letter-spacing:.1em;background:#1d4ed8;color:#fff;padding:3px 10px;border-radius:4px">BASEBALL</span>
-      <h3 class="font-display" style="font-size:20px">MLB MoneyBall</h3>
+      <h3 class="font-display" style="font-size:20px">MLB Money Ball</h3>
         <a href="#" onclick="openApp('https://moneyball-1.onrender.com');return false;" class="btn" style="width:100%;text-align:center;margin-top:auto">🎯 OPEN PICKS</a>
     </div>
     <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
