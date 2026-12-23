@@ -737,6 +737,7 @@ DASHBOARD_HTML = BASE_STYLE + """
   <div style="display:flex;align-items:center;gap:16px;min-width:0;flex:1">
     <a href="/dashboard" class="brand">
       <img src="https://moneypicksarena.com/logo.png" alt="Money Picks Arena"/>
+      <span class="brand-text"><span class="m">Money </span><span class="p">Picks </span><span class="a">Arena</span></span>
     </a>
   </div>
   <div class="nav-links">
