@@ -643,9 +643,8 @@ LOGIN_HTML = BASE_STYLE + """
 <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;padding-top:100px">
   <div style="width:100%;max-width:400px">
     <div style="text-align:center;margin-bottom:28px">
-      <div class="font-display gold" style="font-size:22px;margin-bottom:4px">Money Picks Arena</div>
       <h1 style="font-size:26px;font-weight:900;margin-bottom:4px">Member Login</h1>
-      <p style="color:#6b7280;font-size:13px">Access your picks dashboard</p>
+      <p style="color:#ffffff;font-size:13px">Access your picks dashboard</p>
     </div>
     <div class="card">
       {error}
@@ -656,14 +655,14 @@ LOGIN_HTML = BASE_STYLE + """
         <input type="password" name="password" placeholder="••••••••" required autocomplete="current-password"/>
         <button type="submit" class="btn" style="font-size:16px;padding:14px">LOGIN →</button>
       </form>
-      <p style="text-align:center;margin-top:18px;font-size:13px;color:#4b5563">
+      <p style="text-align:center;margin-top:18px;font-size:13px;color:#ffffff">
         Not a member? <a href="/pricing" style="color:#f59e0b;text-decoration:none">View our Plans</a>
       </p>
-      <p style="text-align:center;margin-top:8px;font-size:13px;color:#4b5563">
+      <p style="text-align:center;margin-top:8px;font-size:13px;color:#ffffff">
         Paid but can't log in? <a href="/setup" style="color:#f59e0b;text-decoration:none">Set your password</a>
       </p>
     </div>
-    <p style="text-align:center;margin-top:16px"><a href="/" style="color:#374151;font-size:12px;text-decoration:none">← Back to home</a></p>
+    <p style="text-align:center;margin-top:16px"><a href="/" style="color:#ffffff;font-size:12px;text-decoration:none">← Back to home</a></p>
   </div>
 </div>
 """
