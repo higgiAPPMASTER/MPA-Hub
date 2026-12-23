@@ -748,8 +748,8 @@ DASHBOARD_HTML = BASE_STYLE + """
   </div>
 </nav>
 <div style="max-width:1000px;margin:0 auto;padding:100px 24px 60px">
-  <h1 class="font-display" style="font-size:28px;color:#ffffff;margin-bottom:6px">Welcome Back!</h1>
-  <p style="color:#ffffff;margin-bottom:16px">Choose your sport below and get today's picks.</p>
+  <h1 class="font-display" style="font-size:28px;color:#ffffff;margin-bottom:6px;padding-left:51px">Welcome Back!</h1>
+  <p style="color:#ffffff;margin-bottom:16px;padding-left:51px">Choose your sport below and get today's picks.</p>
   <div style="background:rgba(245,158,11,.06);border:1px solid rgba(245,158,11,.2);border-radius:10px;padding:12px 18px;margin-bottom:32px;display:flex;align-items:center;gap:12px;font-size:12px">
     <span style="font-size:20px">🔐</span>
     <span style="color:#ffffff">These picks are exclusively for <strong style="color:#f59e0b">{email}</strong> — sharing your account or picks violates our terms and will result in immediate cancellation.</span>
