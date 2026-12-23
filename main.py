@@ -457,8 +457,8 @@ body{background:#0a0a0a;color:#fff;font-family:'Source Sans Pro',sans-serif;min-
 .font-display{font-family:'Playfair Display',serif}
 nav{position:fixed;top:0;width:100%;background:rgba(10,10,10,.9);backdrop-filter:blur(12px);border-bottom:1px solid #1c1c1c;z-index:100;padding:0 24px;height:80px;display:flex;align-items:center;justify-content:space-between}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none}
-.brand img{height:58px;width:58px;object-fit:contain;mix-blend-mode:lighten}
-.brand-text{font-family:'Playfair Display',serif;font-size:32px;font-weight:900;letter-spacing:.01em;line-height:1}
+.brand img{height:68px;width:68px;object-fit:contain;mix-blend-mode:lighten}
+.brand-text{font-family:'Playfair Display',serif;font-size:40px;font-weight:900;letter-spacing:.01em;line-height:1}
 .brand-text .m,.brand-text .a{color:#fff}
 .brand-text .p{color:#f59e0b}
 @media(max-width:640px){.brand-text{display:none}}
@@ -750,7 +750,7 @@ DASHBOARD_HTML = BASE_STYLE + """
 </nav>
 <div style="max-width:1000px;margin:0 auto;padding:100px 24px 60px">
   <h1 class="font-display" style="font-size:28px;margin-bottom:6px">Welcome Back!</h1>
-  <p style="color:#ffffff;font-size:18px;margin-bottom:16px">Choose your sport below and get today's picks.</p>
+  <p style="color:#ffffff;margin-bottom:16px">Choose your sport below and get today's picks.</p>
   <div style="background:rgba(245,158,11,.06);border:1px solid rgba(245,158,11,.2);border-radius:10px;padding:12px 18px;margin-bottom:32px;display:flex;align-items:center;gap:12px;font-size:12px">
     <span style="font-size:20px">🔐</span>
     <span style="color:#ffffff">These picks are exclusively for <strong style="color:#f59e0b">{email}</strong> — sharing your account or picks violates our terms and will result in immediate cancellation.</span>
