@@ -743,7 +743,7 @@ DASHBOARD_HTML = BASE_STYLE + """
     <div id="hub-rec-chip" onclick="hubRecChipClick()" style="display:none;cursor:pointer;background:#0f172a;border:1px solid #1f2937;border-radius:10px;padding:7px 14px;font-size:12px;font-weight:700;color:#9ca3af;white-space:nowrap">📊 <span id="hub-rec-chip-txt">My Record</span></div>
   </div>
   <div class="nav-links">
-    <span style="color:#4b5563;font-size:12px" class="hide-sm">{email}</span>
+    <span style="color:#ffffff;font-size:12px" class="hide-sm">{email}</span>
     <span style="background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.2);color:#4ade80;font-size:11px;font-weight:700;padding:4px 12px;border-radius:999px;white-space:nowrap">✓ ACTIVE</span>
     {admin_link}
     <a href="/logout" class="nav-link">Logout</a>
@@ -754,7 +754,7 @@ DASHBOARD_HTML = BASE_STYLE + """
   <p style="color:#6b7280;margin-bottom:16px">Choose your sport below and get today's picks.</p>
   <div style="background:rgba(245,158,11,.06);border:1px solid rgba(245,158,11,.2);border-radius:10px;padding:12px 18px;margin-bottom:32px;display:flex;align-items:center;gap:12px;font-size:12px">
     <span style="font-size:20px">🔐</span>
-    <span style="color:#6b7280">These picks are exclusively for <strong style="color:#f59e0b">{email}</strong> — sharing your account or picks violates our terms and will result in immediate cancellation.</span>
+    <span style="color:#ffffff">These picks are exclusively for <strong style="color:#f59e0b">{email}</strong> — sharing your account or picks violates our terms and will result in immediate cancellation.</span>
   </div>
   <style>
   .hub-rec-tbl{width:100%;border-collapse:collapse;font-size:13px}
