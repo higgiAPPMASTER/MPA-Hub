@@ -740,7 +740,6 @@ DASHBOARD_HTML = BASE_STYLE + """
       <img src="https://moneypicksarena.com/logo.png" alt="Money Picks Arena"/>
       <span class="brand-text"><span class="m">Money </span><span class="p">Picks </span><span class="a">Arena</span></span>
     </a>
-    <div id="hub-rec-chip" onclick="hubRecChipClick()" style="display:none;cursor:pointer;background:#0f172a;border:1px solid #1f2937;border-radius:10px;padding:7px 14px;font-size:12px;font-weight:700;color:#9ca3af;white-space:nowrap">📊 <span id="hub-rec-chip-txt">My Record</span></div>
   </div>
   <div class="nav-links">
     <span style="color:#ffffff;font-size:12px" class="hide-sm">{email}</span>
@@ -756,12 +755,6 @@ DASHBOARD_HTML = BASE_STYLE + """
     <span style="font-size:20px">🔐</span>
     <span style="color:#ffffff">These picks are exclusively for <strong style="color:#f59e0b">{email}</strong> — sharing your account or picks violates our terms and will result in immediate cancellation.</span>
   </div>
-  <style>
-  .hub-rec-tbl{width:100%;border-collapse:collapse;font-size:13px}
-  .hub-rec-tbl th{padding:7px 10px;text-align:left;font-size:11px;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:.07em;border-bottom:1px solid #1f2937;white-space:nowrap}
-  .hub-rec-tbl td{padding:8px 10px;border-bottom:1px solid #111827;color:#e5e7eb}
-  .hub-rec-tbl tr:last-child td{border-bottom:none}
-  </style>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px">
     <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
       <div style="font-size:52px">⚾</div>
@@ -788,69 +781,10 @@ DASHBOARD_HTML = BASE_STYLE + """
       <a href="#" onclick="openApp('https://nfl-money-bombs.onrender.com');return false;" class="btn" style="width:100%;text-align:center;margin-top:auto">🎯 OPEN PICKS</a>
     </div>
   </div>
-  <div id="hub-record-card" style="display:none;margin-top:32px">
-    <div class="card" style="padding:22px 24px">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px">
-        <h2 class="font-display" style="font-size:22px;margin:0">📊 My Record <span style="font-size:12px;color:#6b7280;font-weight:400">· all sports combined</span></h2>
-        <button onclick="loadHubRecord()" style="background:#1f2937;color:#9ca3af;border:none;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;cursor:pointer">&#8635; Refresh</button>
-      </div>
-      <div id="hub-record-body"><p style="color:#6b7280;font-size:13px">Loading&#8230;</p></div>
-    </div>
-  </div>
 </div>
 <script>
 var _hubTok='__HUB_TOKEN__';
 function openApp(url){window.open(url+'?token='+encodeURIComponent(_hubTok),'_blank');}
-var _hubIsAdmin=__IS_ADMIN__;
-var _hubAdminTok='__ADMIN_TOKEN__';
-function _hrMoney(v){var n=Number(v)||0;return(n>=0?'$':'\u2212$')+Math.abs(n).toFixed(2);}
-function _hrStat(lbl,val,clr){return '<div style="background:#0e0e0e;border-radius:10px;padding:12px 16px;min-width:104px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.08em">'+lbl+'</div><div style="font-size:1.3rem;font-weight:800;color:'+(clr||'#e5e7eb')+'">'+val+'</div></div>';}
-function renderHubRecord(d){
-  var c=d.combined||{};
-  var roiTxt=c.roi!=null?((c.roi>0?'+':'')+c.roi+'%'):'\u2014';
-  var roiClr=c.roi==null?'#9ca3af':(c.roi>0?'#4ade80':(c.roi<0?'#f87171':'#facc15'));
-  var netClr=(c.profit||0)>0?'#4ade80':((c.profit||0)<0?'#f87171':'#cbd5e1');
-  var rec=(c.wins||0)+'-'+(c.losses||0)+(c.push?('-'+c.push+'P'):'');
-  var wp=c.win_pct!=null?c.win_pct+'%':'\u2014';
-  var head='<div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px">'
-    +_hrStat('Record',rec,'#e5e7eb')+_hrStat('Win %',wp,'#e5e7eb')+_hrStat('Pending',(c.pending||0),'#9ca3af')
-    +_hrStat('Staked',_hrMoney(c.staked||0),'#cbd5e1')+_hrStat('Net',_hrMoney(c.profit||0),netClr)+_hrStat('ROI',roiTxt,roiClr)+'</div>';
-  var _chip=document.getElementById('hub-rec-chip');var _chipTxt=document.getElementById('hub-rec-chip-txt');
-  if(_chip)_chip.style.display='block';
-  if(_chipTxt)_chipTxt.textContent='My Record \xb7 '+rec+(c.win_pct!=null?' \xb7 '+c.win_pct+'%':'');
-  var EMO={MLB:'⚾',NHL:'🏒',NBA:'🏀',NFL:'🏈'};
-  var rows=(d.by_sport||[]).map(function(s){
-    var nm=(EMO[s.sport]||'')+' '+s.sport;
-    if(!s.ok) return '<tr><td style="font-weight:700">'+nm+'</td><td colspan="5" style="color:#6b7280;font-size:12px">'+(s.error||'unavailable')+'</td></tr>';
-    var sroi=s.roi!=null?((s.roi>0?'+':'')+s.roi+'%'):'\u2014';
-    var sclr=s.roi==null?'#9ca3af':(s.roi>0?'#4ade80':(s.roi<0?'#f87171':'#facc15'));
-    return '<tr><td style="font-weight:700">'+nm+'</td>'
-      +'<td style="font-family:monospace">'+(s.wins||0)+'-'+(s.losses||0)+(s.push?('-'+s.push+'P'):'')+'</td>'
-      +'<td style="font-family:monospace;color:#9ca3af">'+(s.pending||0)+'</td>'
-      +'<td style="font-family:monospace">'+_hrMoney(s.staked||0)+'</td>'
-      +'<td style="font-family:monospace;color:'+((s.profit||0)>=0?'#4ade80':'#f87171')+'">'+_hrMoney(s.profit||0)+'</td>'
-      +'<td style="font-family:monospace;font-weight:700;color:'+sclr+'">'+sroi+'</td></tr>';
-  }).join('');
-  var tbl='<div style="overflow-x:auto"><table class="hub-rec-tbl"><thead><tr><th>Sport</th><th>W-L</th><th>Pend</th><th>Staked</th><th>Net</th><th>ROI</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
-  document.getElementById('hub-record-body').innerHTML=head+tbl;
-}
-function hubRecChipClick(){
-  var card=document.getElementById('hub-record-card');
-  if(!card) return;
-  card.style.display='block';
-  setTimeout(function(){card.scrollIntoView({behavior:'smooth',block:'start'});},50);
-}
-function loadHubRecord(){
-  var card=document.getElementById('hub-record-card');if(!card) return;
-  card.style.display='block';
-  document.getElementById('hub-record-body').innerHTML='<p style="color:#6b7280;font-size:13px">Loading\u2026</p>';
-  var _recUrl='/api/my-record'+(_hubAdminTok?'?admin='+encodeURIComponent(_hubAdminTok):'');
-  fetch(_recUrl,{credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){
-    if(d.error){document.getElementById('hub-record-body').innerHTML='<p style="color:#f87171">'+d.error+'</p>';return;}
-    renderHubRecord(d);
-  }).catch(function(){document.getElementById('hub-record-body').innerHTML='<p style="color:#f87171">Error loading record</p>';});
-}
-if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',loadHubRecord);}else{loadHubRecord();}
 </script>
 """
 
