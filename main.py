@@ -1147,12 +1147,166 @@ plLoad();
 
 # ── Routes ─────────────────────────────────────────────────────────────────────
 
-@app.get("/", response_class=HTMLResponse)
+import re
+
+# ── Charcoal & Gold theme ────────────────────────────────────────────────
+# One pass over the finished page so menus, records and pop-ups all match.
+_TH_COL = re.compile(r"(?<![&\x00\w#])(?:#[0-9a-fA-F]{8}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})(?![\w-])|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*[\d.]+\s*)?\)")
+_TH_DECL = re.compile(r"(?<![\w-])(background(?:-color|-image)?|border(?:-[a-z]+)*|color|outline(?:-color)?|--[\w-]+)(\s*:\s*)([^;{}\"'<>\n]*)")
+_TH_EXACT = {"201c16": "#1b1b1d", "2c261d": "#27272a", "17140f": "#121213", "3d3426": "#36363b",
+             "4a3f2e": "#43434a", "d99a2b": "#d4a53a",
+             "065f46": "#36363b", "047857": "#36363b", "0d9488": "#36363b", "b45309": "#36363b", "c2410c": "#36363b", "be185d": "#36363b"}
+_TH_GOLD = "212,165,58"
+
+
+def _th_parse(c):
+    if c[0] == "#":
+        h = c[1:]
+        if len(h) == 3:
+            h = "".join(ch * 2 for ch in h)
+        r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+        a = int(h[6:8], 16) / 255 if len(h) == 8 else 1.0
+    else:
+        v = [float(x) for x in re.findall(r"[\d.]+", c)]
+        r, g, b = v[:3]
+        a = v[3] if len(v) > 3 else 1.0
+    mx, mn = max(r, g, b), min(r, g, b)
+    d, light = mx - mn, (mx + mn) / 510
+    hue = sat = 0.0
+    if d:
+        hue = (((g - b) / d) % 6 if mx == r else (b - r) / d + 2 if mx == g else (r - g) / d + 4) * 60
+        sat = d / (255 - abs(mx + mn - 255))
+    return r, g, b, a, hue, sat, light
+
+
+def _th_out(value, a):
+    if a >= 1:
+        return "\x00" + value
+    r, g, b = (int(value[i:i + 2], 16) for i in (1, 3, 5))
+    return "\x00rgba(%d,%d,%d,%g)" % (r, g, b, a)
+
+
+def _th_map(c, role, selected=False, filled=False):
+    r, g, b, a, hue, sat, light = _th_parse(c)
+    if a == 0:
+        return c
+    brown = "%02x%02x%02x" % (int(r), int(g), int(b))
+    if brown in ("b5804a", "1583b0", "d9691a", "1b6b4a"):
+        return c
+    if brown in _TH_EXACT:
+        return _th_out(_TH_EXACT[brown], a)
+    cool = 185 <= hue <= 345 and sat >= .2 and light <= .95 and not (hue > 320 and sat > .6 and light > .3)
+    orange = 14 <= hue <= 50 and sat > .75 and .38 < light < .68
+    if role == "background":
+        if a < .5:
+            return "\x00rgba(%s,%g)" % (_TH_GOLD, a) if (cool or orange) else c
+        if orange:
+            return _th_out("#36363b" if selected else "#d4a53a", a)
+        if cool:
+            return _th_out("#121213" if light < .075 else "#27272a" if light < .35 else "#36363b", a)
+        warm_dark = 20 <= hue <= 50 and sat >= .15 and light < .2
+        if light < .36 and (sat < .2 or warm_dark):
+            if light < .055:
+                return c
+            return _th_out("#121213" if light < .075 else "#1b1b1d" if light < .14 else "#27272a", a)
+        return c
+    if role == "border":
+        if orange:
+            return _th_out("#d4a53a", a)
+        if (cool and light < .45) or (sat < .2 and .08 <= light < .42 and a >= .5) or (200 <= hue <= 240 and sat >= .08 and light < .66):
+            return "\x00rgba(%s,.35)" % _TH_GOLD
+        if cool:
+            return _th_out("#d4a53a", a)
+        return c
+    if role == "accent":
+        if cool or orange:
+            return _th_out("#d4a53a", a)
+        return c
+    # text
+    if light < .3 and (filled or selected):
+        return "\x00#ffffff"
+    if (cool and light >= .3) or (sat < .25 and .15 < light < .72 and a >= .9):
+        return _th_out("#e8e2d4", a)
+    return c
+
+
+def _th_role(prop):
+    if prop.startswith("background"):
+        return "background"
+    if prop.startswith("border") or prop.startswith("outline"):
+        return "border"
+    if prop.startswith("--"):
+        return "accent"
+    return "text"
+
+
+def _th_block(body, selector=""):
+    selected = bool(re.search(r"\.(on|active|is-on|selected|sel)(?![\w-])|aria-(pressed|selected)", selector))
+    filled = False
+    for m in _TH_DECL.finditer(body):
+        if m.group(1).startswith("background"):
+            for c in _TH_COL.findall(m.group(3)):
+                p = _th_parse(c)
+                cool = 185 <= p[4] <= 345 and p[5] >= .2 and p[6] >= .4
+                orange = 20 <= p[4] <= 50 and p[5] > .75 and .38 < p[6] < .68
+                if p[3] >= .5 and (cool or (orange and selected)):
+                    filled = True
+
+    def one(m):
+        role = _th_role(m.group(1))
+        return m.group(1) + m.group(2) + _TH_COL.sub(
+            lambda x: _th_map(x.group(0), role, selected, filled and role == "text"), m.group(3))
+    return _TH_DECL.sub(one, body)
+
+
+def _th_loose(m):
+    """Colours kept in script variables: judge the role from the words just before."""
+    text, start = m.string, m.start()
+    before = text[max(0, start - 90):start]
+    if not re.search(r"(['\"(]|[:,?=]\s*)$", before):
+        return m.group(0)
+    words = re.findall(r"(background|border|color|accent|bg)", before, re.I)
+    last = words[-1].lower() if words else ""
+    p = _th_parse(m.group(0))
+    if last in ("background", "bg") or (last not in ("color", "border", "accent") and p[6] < .35):
+        return _th_map(m.group(0), "background")
+    if last == "border":
+        return _th_map(m.group(0), "border")
+    if p[6] < .3:
+        return _th_map(m.group(0), "background") if p[5] >= .2 else m.group(0)
+    return _th_map(m.group(0), "text")
+
+
+def _app_theme(page):
+    page = re.sub(r"<style[^>]*>.*?</style>",
+                  lambda s: re.sub(r"([^{}>]*)\{([^{}]*)\}",
+                                   lambda m: m.group(1) + "{" + _th_block(m.group(2), m.group(1)) + "}",
+                                   s.group(0)),
+                  page, flags=re.S)
+    page = _TH_DECL.sub(lambda m: _th_block(m.group(0)), page)
+    page = _TH_COL.sub(_th_loose, page)
+    page = page.replace("\x00", "")
+    i = page.rfind("</body>")
+    return page[:i] + _TH_FINISH + page[i:] if i >= 0 else page + _TH_FINISH
+
+
+_TH_FINISH = """<style>
+.card{background:#1b1b1d!important;border:2px solid #d4a53a!important}
+.btn:hover{background:#e0b552!important;color:#121213!important}
+</style>"""
+
+
+class _ThemedHTML(HTMLResponse):
+    """Every page the hub serves gets the same Charcoal & Gold as the sport apps."""
+    def render(self, content):
+        return super().render(_app_theme(content))
+
+@app.get("/", response_class=_ThemedHTML)
 async def home():
     return HOME_HTML
 
 # ── Stripe Checkout ────────────────────────────────────────────────────────────
-@app.get("/pricing", response_class=HTMLResponse)
+@app.get("/pricing", response_class=_ThemedHTML)
 async def pricing():
     return PRICING_HTML
 
@@ -1167,7 +1321,7 @@ async def subscribe_single():
         )
         return RedirectResponse(url=session.url)
     except Exception as e:
-        return HTMLResponse(f"<p style='color:red;font-family:sans-serif;padding:40px'>Stripe error: {e}<br><a href='/pricing'>Go back</a></p>")
+        return _ThemedHTML(f"<p style='color:red;font-family:sans-serif;padding:40px'>Stripe error: {e}<br><a href='/pricing'>Go back</a></p>")
 
 @app.get("/subscribe/yearly")
 async def subscribe_yearly():
@@ -1180,15 +1334,15 @@ async def subscribe_yearly():
         )
         return RedirectResponse(url=session.url)
     except Exception as e:
-        return HTMLResponse(f"<p style='color:red;font-family:sans-serif;padding:40px'>Stripe error: {e}<br><a href='/pricing'>Go back</a></p>")
+        return _ThemedHTML(f"<p style='color:red;font-family:sans-serif;padding:40px'>Stripe error: {e}<br><a href='/pricing'>Go back</a></p>")
 
 @app.get("/subscribe")
 async def subscribe():
     try:
         if not STRIPE_SECRET_KEY:
-            return HTMLResponse("<pre style='color:red;padding:40px'>ERROR: STRIPE_SECRET_KEY not set in Render env vars</pre>")
+            return _ThemedHTML("<pre style='color:red;padding:40px'>ERROR: STRIPE_SECRET_KEY not set in Render env vars</pre>")
         if not STRIPE_PRICE_ID:
-            return HTMLResponse("<pre style='color:red;padding:40px'>ERROR: STRIPE_PRICE_ID not set in Render env vars</pre>")
+            return _ThemedHTML("<pre style='color:red;padding:40px'>ERROR: STRIPE_PRICE_ID not set in Render env vars</pre>")
         session = stripe.checkout.Session.create(
             payment_method_types=["card"],
             mode="subscription",
@@ -1199,10 +1353,10 @@ async def subscribe():
         return RedirectResponse(url=session.url)
     except Exception as e:
         import traceback
-        return HTMLResponse(f"<pre style='color:red;font-family:monospace;padding:40px;background:#111'>STRIPE ERROR: {repr(e)}\n\n{traceback.format_exc()}\n\nKey starts with: {STRIPE_SECRET_KEY[:12]}...\nPrice ID: {STRIPE_PRICE_ID}\nSite URL: {SITE_URL}</pre><a href='/' style='color:#f59e0b;padding:40px;display:block'>Go back</a>")
+        return _ThemedHTML(f"<pre style='color:red;font-family:monospace;padding:40px;background:#111'>STRIPE ERROR: {repr(e)}\n\n{traceback.format_exc()}\n\nKey starts with: {STRIPE_SECRET_KEY[:12]}...\nPrice ID: {STRIPE_PRICE_ID}\nSite URL: {SITE_URL}</pre><a href='/' style='color:#f59e0b;padding:40px;display:block'>Go back</a>")
 
 # ── Register (after Stripe payment) ───────────────────────────────────────────
-@app.get("/register", response_class=HTMLResponse)
+@app.get("/register", response_class=_ThemedHTML)
 async def register_get(session_id: str = ""):
     if not session_id:
         return RedirectResponse(url="/")
@@ -1213,7 +1367,7 @@ async def register_get(session_id: str = ""):
     except:
         return RedirectResponse(url="/")
 
-@app.post("/register", response_class=HTMLResponse)
+@app.post("/register", response_class=_ThemedHTML)
 async def register_post(
     email: str = Form(...),
     password: str = Form(...),
@@ -1284,11 +1438,11 @@ async def register_post(
     return resp
 
 # ── Set / recover password (paid but no password yet) ─────────────────────────
-@app.get("/setup", response_class=HTMLResponse)
+@app.get("/setup", response_class=_ThemedHTML)
 async def setup_get(email: str = ""):
     return SETUP_HTML.replace("{email}", email).replace("{error}", "")
 
-@app.post("/setup", response_class=HTMLResponse)
+@app.post("/setup", response_class=_ThemedHTML)
 async def setup_post(
     email: str = Form(...),
     password: str = Form(...),
@@ -1343,11 +1497,11 @@ async def setup_post(
     return resp
 
 # ── Login ──────────────────────────────────────────────────────────────────────
-@app.get("/login", response_class=HTMLResponse)
+@app.get("/login", response_class=_ThemedHTML)
 async def login_get():
     return LOGIN_HTML.replace("{error}", "")
 
-@app.post("/login", response_class=HTMLResponse)
+@app.post("/login", response_class=_ThemedHTML)
 async def login_post(request: Request, email: str = Form(...), password: str = Form(...)):
     # ── Admin bypass ──────────────────────────────────────────────────────
     if ADMIN_EMAIL and email == ADMIN_EMAIL and password == ADMIN_PASSWORD:
@@ -1394,7 +1548,7 @@ async def login_post(request: Request, email: str = Form(...), password: str = F
     return resp
 
 # ── Dashboard ──────────────────────────────────────────────────────────────────
-@app.get("/dashboard", response_class=HTMLResponse)
+@app.get("/dashboard", response_class=_ThemedHTML)
 async def dashboard(request: Request):
     user = get_user(request)
     if not user:
@@ -1432,7 +1586,7 @@ def is_admin(request: Request) -> bool:
     email = SESSIONS.get(sid, "") if sid else ""
     return email == ADMIN_EMAIL and bool(ADMIN_EMAIL)
 
-@app.get("/admin", response_class=HTMLResponse)
+@app.get("/admin", response_class=_ThemedHTML)
 async def admin_dashboard(request: Request):
     if not is_admin(request):
         return RedirectResponse(url="/login")
@@ -1445,7 +1599,7 @@ async def admin_dashboard(request: Request):
         subs = db.table("subscribers").select("*").execute().data or []
         subs.sort(key=lambda x: x.get("created_at",""), reverse=True)
     except Exception as e:
-        return HTMLResponse(f"<h2>DB Error fetching subscribers: {e}</h2>")
+        return _ThemedHTML(f"<h2>DB Error fetching subscribers: {e}</h2>")
 
     # Get login logs (may not exist yet — handled gracefully)
     all_logs = []
@@ -1552,14 +1706,14 @@ async def admin_dashboard(request: Request):
     </form>
   </div>
 </body></html>"""
-    return HTMLResponse(html)
+    return _ThemedHTML(html)
 
 
-@app.get("/admin/parlay", response_class=HTMLResponse)
+@app.get("/admin/parlay", response_class=_ThemedHTML)
 async def admin_parlay(request: Request):
     if not is_admin(request):
         return RedirectResponse(url="/login")
-    return HTMLResponse(PARLAY_HTML)
+    return _ThemedHTML(PARLAY_HTML)
 
 
 @app.get("/admin/parlay/data")
@@ -1676,7 +1830,7 @@ async def admin_create_user(
         # Check if user already exists
         existing = db.table("subscribers").select("id").eq("email", email).execute().data
         if existing:
-            return HTMLResponse(f"""<html><body style="background:#0a0a0a;color:#f87171;font-family:sans-serif;padding:40px">
+            return _ThemedHTML(f"""<html><body style="background:#0a0a0a;color:#f87171;font-family:sans-serif;padding:40px">
                 <h2>❌ User already exists: {email}</h2>
                 <a href="/admin" style="color:#f59e0b">← Back to Admin</a>
             </body></html>""")
@@ -1687,7 +1841,7 @@ async def admin_create_user(
             "is_active":     True,
             "notes":         notes or "Created by admin (no Stripe)"
         }).execute()
-        return HTMLResponse(f"""<html><body style="background:#0a0a0a;color:#4ade80;font-family:sans-serif;padding:40px">
+        return _ThemedHTML(f"""<html><body style="background:#0a0a0a;color:#4ade80;font-family:sans-serif;padding:40px">
             <h2>✅ User created successfully!</h2>
             <p style="color:#9ca3af;margin:12px 0">Email: <strong style="color:#fff">{email}</strong></p>
             <p style="color:#9ca3af;margin:12px 0">Password: <strong style="color:#fff">{password}</strong></p>
@@ -1695,7 +1849,7 @@ async def admin_create_user(
             <a href="/admin" style="color:#f59e0b;display:inline-block;margin-top:20px">← Back to Admin</a>
         </body></html>""")
     except Exception as e:
-        return HTMLResponse(f"""<html><body style="background:#0a0a0a;color:#f87171;font-family:sans-serif;padding:40px">
+        return _ThemedHTML(f"""<html><body style="background:#0a0a0a;color:#f87171;font-family:sans-serif;padding:40px">
             <h2>❌ Error: {e}</h2>
             <a href="/admin" style="color:#f59e0b">← Back to Admin</a>
         </body></html>""")
