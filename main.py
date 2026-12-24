@@ -473,14 +473,6 @@ nav{position:fixed;top:0;width:100%;background:rgba(10,10,10,.9);backdrop-filter
 .card{background:#161616;border:1px solid #262626;border-radius:20px;padding:32px;transition:all .2s}
 .card:hover{border-color:rgba(245,158,11,.3);transform:translateY(-2px)}
 .gold{color:#f59e0b}
-.card.sp{background:#201c16;border:2px solid #d99a2b;padding:0 24px 24px;overflow:hidden}
-.card.sp:hover{border-color:#f59e0b}
-.sp-top{align-self:stretch;margin:0 -24px;padding:26px 16px 20px;display:flex;flex-direction:column;gap:12px;align-items:center;border-bottom:3px solid #f59e0b}
-.sp-top h3{color:#fff}
-.card.sp .sp-top span{background:#17140f!important;border:1px solid #f59e0b}
-.sp-nfl .sp-top{background:linear-gradient(135deg,#1b6b4a,#0e3b2a)}
-.sp-nhl .sp-top{background:linear-gradient(135deg,#1583b0,#0a4f70)}
-.sp-nba .sp-top{background:radial-gradient(rgba(0,0,0,.2) 1.3px,transparent 1.6px) 0 0/8px 8px,linear-gradient(135deg,#f07f2a,#b8520d)}
 .error-box{background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.2);color:#f87171;border-radius:10px;padding:14px 16px;font-size:13px;margin-bottom:16px}
 .success-box{background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.2);color:#4ade80;border-radius:10px;padding:14px 16px;font-size:13px;margin-bottom:16px}
 input[type=email],input[type=password],input[type=text]{width:100%;background:#0a0a0a;border:1px solid #2a2a2a;border-radius:10px;padding:13px 16px;color:#fff;font-size:14px;font-family:'Source Sans Pro',sans-serif;outline:none;transition:border .2s;margin-bottom:4px}
@@ -535,19 +527,19 @@ HOME_HTML = BASE_STYLE + """
       </div>
       <div class="card" style="text-align:center">
         <div style="font-size:44px;margin-bottom:12px">🏒</div>
-        <div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#fff;background:#15803d;padding:3px 10px;border-radius:4px;display:inline-block;margin-bottom:10px">HOCKEY</div>
+        <div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#fff;background:#1583b0;padding:3px 10px;border-radius:4px;display:inline-block;margin-bottom:10px">HOCKEY</div>
         <h3 class="font-display" style="font-size:18px;margin-bottom:8px">NHL Money Shots</h3>
         
       </div>
       <div class="card" style="text-align:center">
         <div style="font-size:44px;margin-bottom:12px">🏀</div>
-        <div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#fff;background:#7e22ce;padding:3px 10px;border-radius:4px;display:inline-block;margin-bottom:10px">BASKETBALL</div>
+        <div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#fff;background:#d9691a;padding:3px 10px;border-radius:4px;display:inline-block;margin-bottom:10px">BASKETBALL</div>
         <h3 class="font-display" style="font-size:18px;margin-bottom:8px">NBA Money Buckets</h3>
         
       </div>
       <div class="card" style="text-align:center">
         <div style="font-size:44px;margin-bottom:12px">🏈</div>
-        <div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#fff;background:#b45309;padding:3px 10px;border-radius:4px;display:inline-block;margin-bottom:10px">FOOTBALL</div>
+        <div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#fff;background:#1b6b4a;padding:3px 10px;border-radius:4px;display:inline-block;margin-bottom:10px">FOOTBALL</div>
         <h3 class="font-display" style="font-size:18px;margin-bottom:8px">NFL Money Bombs</h3>
         
       </div>
@@ -769,28 +761,22 @@ DASHBOARD_HTML = BASE_STYLE + """
       <h3 class="font-display" style="font-size:20px">MLB Money<br>Ball</h3>
         <a href="#" onclick="openApp('https://moneyball-1.onrender.com');return false;" class="btn" style="width:100%;text-align:center;margin-top:auto">🎯 OPEN PICKS</a>
     </div>
-    <div class="card sp sp-nhl" style="text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
-      <div class="sp-top">
+    <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
       <div style="font-size:52px">🏒</div>
-      <span style="font-size:10px;font-weight:700;letter-spacing:.1em;background:#15803d;color:#fff;padding:3px 10px;border-radius:4px">HOCKEY</span>
+      <span style="font-size:10px;font-weight:700;letter-spacing:.1em;background:#1583b0;color:#fff;padding:3px 10px;border-radius:4px">HOCKEY</span>
       <h3 class="font-display" style="font-size:20px">NHL Money<br>Shots</h3>
-      </div>
       <a href="#" onclick="openApp('https://nhl-shots.onrender.com');return false;" class="btn" style="width:100%;text-align:center;margin-top:auto">🎯 OPEN PICKS</a>
     </div>
-    <div class="card sp sp-nba" style="text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
-      <div class="sp-top">
+    <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
       <div style="font-size:52px">🏀</div>
-      <span style="font-size:10px;font-weight:700;letter-spacing:.1em;background:#7e22ce;color:#fff;padding:3px 10px;border-radius:4px">BASKETBALL</span>
+      <span style="font-size:10px;font-weight:700;letter-spacing:.1em;background:#d9691a;color:#fff;padding:3px 10px;border-radius:4px">BASKETBALL</span>
       <h3 class="font-display" style="font-size:20px">NBA Money<br>Buckets</h3>
-      </div>
       <a href="#" onclick="openApp('https://nba-money-buckets.onrender.com');return false;" class="btn" style="width:100%;text-align:center;margin-top:auto">🎯 OPEN PICKS</a>
     </div>
-    <div class="card sp sp-nfl" style="text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
-      <div class="sp-top">
+    <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
       <div style="font-size:52px">🏈</div>
-      <span style="font-size:10px;font-weight:700;letter-spacing:.1em;background:#b45309;color:#fff;padding:3px 10px;border-radius:4px">FOOTBALL</span>
+      <span style="font-size:10px;font-weight:700;letter-spacing:.1em;background:#1b6b4a;color:#fff;padding:3px 10px;border-radius:4px">FOOTBALL</span>
       <h3 class="font-display" style="font-size:20px">NFL Money<br>Bombs</h3>
-      </div>
       <a href="#" onclick="openApp('https://nfl-money-bombs.onrender.com');return false;" class="btn" style="width:100%;text-align:center;margin-top:auto">🎯 OPEN PICKS</a>
     </div>
   </div>
