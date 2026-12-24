@@ -521,7 +521,7 @@ HOME_HTML = BASE_STYLE + """
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px">
       <div class="card" style="text-align:center">
         <div style="font-size:44px;margin-bottom:12px">⚾</div>
-        <div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#fff;background:#1d4ed8;padding:3px 10px;border-radius:4px;display:inline-block;margin-bottom:10px">BASEBALL</div>
+        <div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#fff;background:#b5804a;padding:3px 10px;border-radius:4px;display:inline-block;margin-bottom:10px">BASEBALL</div>
         <h3 class="font-display" style="font-size:18px;margin-bottom:8px">MLB Money Ball</h3>
         
       </div>
@@ -757,7 +757,7 @@ DASHBOARD_HTML = BASE_STYLE + """
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px">
     <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
       <div style="font-size:52px">⚾</div>
-      <span style="font-size:10px;font-weight:700;letter-spacing:.1em;background:#1d4ed8;color:#fff;padding:3px 10px;border-radius:4px">BASEBALL</span>
+      <span style="font-size:10px;font-weight:700;letter-spacing:.1em;background:#b5804a;color:#fff;padding:3px 10px;border-radius:4px">BASEBALL</span>
       <h3 class="font-display" style="font-size:20px">MLB Money<br>Ball</h3>
         <a href="#" onclick="openApp('https://moneyball-1.onrender.com');return false;" class="btn" style="width:100%;text-align:center;margin-top:auto">🎯 OPEN PICKS</a>
     </div>
