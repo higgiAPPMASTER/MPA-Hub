@@ -821,13 +821,17 @@ html,body{margin:0;padding:0;background:#0a0a0a;color:#fff}
 .lx-quick button:nth-child(10){grid-column:1/-1;flex-direction:row;gap:8px}
 .lx-quick i{font-style:normal;font-size:18px}.lx-quick small{font-size:10.5px;font-weight:600}
 .lx .bulk{display:flex;gap:5px;flex-wrap:wrap}.lx .bulk button{padding:3px 8px;font-size:11px}
+.lx-mode{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px}
+.lx .lx-mode button{min-height:40px;font-size:12px;border:2px solid #9ca3af;background:#111;padding:3px;line-height:1.15}
+.lx .lx-mode button.on{background:#c29530;border-color:#fff;color:#111}
+.lx .lx-mode button.ov.on{background:hsl(142,75%,28%);color:#fff}.lx .lx-mode button.un.on{background:hsl(0,75%,42%);color:#fff}
 .lx .sh{font-size:11.5px;font-weight:900;color:#c29530;border-bottom:1px solid #333;padding:3px 0 2px;display:flex;justify-content:space-between}
 .lx-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:5px}
 .lx-card{background:#111;border:1px solid #444;border-radius:8px;padding:4px}
 .lx-card.on{border-color:#c29530}
 .lx .lx-card .nm{display:block;width:100%;background:none;border:0;text-align:left;font-size:11.5px;padding:1px 2px 3px;line-height:1.2}
-.lx-card .sides{display:flex;gap:4px}.lx-card .sides button{flex:1;padding:3px;font-size:10.5px}
-.lx-card .sides button.on.ov{background:#16a34a;border-color:#16a34a;color:#fff}.lx-card .sides button.on.un{background:#dc2626;border-color:#dc2626;color:#fff}
+.lx-card .sides{display:flex;gap:4px}.lx .lx-card .sides button{flex:1;min-height:34px;padding:3px;font-size:12px;border:2px solid #777}
+.lx .lx-card .sides button.on.ov{background:hsl(142,75%,28%);border-color:#fff;color:#fff}.lx .lx-card .sides button.on.un{background:hsl(0,75%,42%);border-color:#fff;color:#fff}
 .lx-list .r{display:grid;grid-template-columns:34px minmax(0,1.4fr) minmax(0,1.1fr) 48px 40px 28px;gap:6px;align-items:center;padding:3px 0;border-bottom:1px solid #2a2a2a;font-size:12px;font-weight:800}
 .lx-list .r small{display:block;font-size:10px;font-weight:600}
 .lx .tag{font-size:9.5px;font-weight:900;background:#c29530;color:#111;border-radius:4px;padding:1px 3px;text-align:center}
@@ -992,9 +996,32 @@ function build(fresh){
   if(window.innerWidth<900)$('lxSlip').scrollIntoView({behavior:'smooth'});
 }
 function clearSel(){sel={};}
-function select(s,it,sides){var v={};(it.fixed?[it.fixed]:['OVER','UNDER']).forEach(function(x){if(sides==='ALL'||sides===x)v[x]=1;});sel[s+'|'+it.key]=v;}
+function shows(it){return P.side==='ALL'||!it.fixed||it.fixed===P.side;}
+function select(s,it,sides){
+  if(!shows(it)){delete sel[s+'|'+it.key];return;}
+  if(P.side!=='ALL')sides=P.side;
+  var v={};(it.fixed?[it.fixed]:['OVER','UNDER']).forEach(function(x){if(sides==='ALL'||sides===x)v[x]=1;});sel[s+'|'+it.key]=v;
+}
+/* switching Overs / Unders moves everything already chosen to that side */
+function setMode(side){
+  P.side=side;
+  Object.keys(sel).forEach(function(k){
+    var s=k.slice(0,k.indexOf('|')),key=k.slice(s.length+1),v=sel[k];
+    if(!v.OVER&&!v.UNDER){delete sel[k];return;}
+    var it=D[s]&&D[s].items.filter(function(i){return i.key===key;})[0];
+    if(it)select(s,it,'ALL');else if(side!=='ALL'){sel[k]={};sel[k][side]=1;}
+  });
+}
+/* a slip on screen is rebuilt for the new side so nothing from the old side stays */
+function refresh(had){
+  options();main();
+  if(!had){P.note='';slip();return;}
+  P.slips=[];P.locked={};P.note='';
+  if(chosen())build(false);else slip();
+}
 function quick(id){
   var q=QUICK.filter(function(x){return x[0]===id;})[0];clearSel();
+  if(id==='under3')P.side='UNDER';if(id==='over3')P.side='OVER';
   loaded().forEach(function(s){
     var def=D[s].quick.filter(function(x){return x.id===id||(id==='coach3'&&x.id==='star3')||(id==='each'&&x.id==='steady3');});
     if(id==='coach3'&&s==='NBA')def=D[s].quick.filter(function(x){return x.id==='star3';});
@@ -1005,7 +1032,7 @@ function quick(id){
       });
     });
   });
-  P.sort=q[5];P.side=id==='under3'?'UNDER':id==='over3'?'OVER':'ALL';
+  P.sort=q[5];
   if(id==='each'){P.mix='even';P.legs=Math.max(2,loaded().length);}else{P.legs=q[4];if(P.mix==='custom')P.mix='even';}
   options();build(false);tabs();
 }
@@ -1027,11 +1054,11 @@ function options(){
   var legs=[];for(var n=2;n<=15;n++)legs.push([n,n+' legs']);
   var g=games(),off=g.filter(function(x){return P.off[x.id];}).length;
   function f(label,key,list,cls){return '<label'+(cls?' class="'+cls+'"':'')+'>'+label+'<select data-o="'+key+'">'+opts(list,P[key])+'</select></label>';}
-  $('lxOpts').innerHTML='<h2>Ticket Options</h2><div class="lx-opts">'+
+  $('lxOpts').innerHTML='<h2>Ticket Options</h2><div class="lx-mode" role="group" aria-label="Overs or Unders">'+[['ALL','','Both'],['OVER','ov','Overs only'],['UNDER','un','Unders only']].map(function(m){var on=P.side===m[0];return '<button type="button" class="'+m[1]+(on?' on':'')+'" aria-pressed="'+on+'" data-a="mode" data-v="'+m[0]+'">'+(on?'&#10003; ':'')+m[2]+'</button>';}).join('')+'</div><div class="lx-opts">'+
     f('Legs per ticket','legs',legs)+f('Number of tickets','tickets',[[1,'1 ticket'],[3,'3 tickets'],[5,'5 tickets']])+
     f('Build for','sort',[['safe','Safest'],['value','Best value'],['payout','Big payout']])+f('Sport mix','mix',[['even','Even mix'],['best','Best plays'],['custom','My numbers']])+
     (P.mix==='custom'?active().map(function(s){var c=[];for(var i=0;i<=8;i++)c.push([i,i]);return '<label>'+s+' legs<select data-c="'+s+'">'+opts(c,P.custom[s])+'</select></label>';}).join(''):'')+
-    f('Overs / Unders','side',[['ALL','Both'],['OVER','Overs only'],['UNDER','Unders only']])+f('Odds per leg','odds',[['ANY','Any'],['HEAVY','-1000 to -200'],['MID','-199 to +100'],['PLUS','Plus money'],['MINUS','Minus odds']])+
+    f('Odds per leg','odds',[['ANY','Any'],['HEAVY','-1000 to -200'],['MID','-199 to +100'],['PLUS','Plus money'],['MINUS','Minus odds']])+
     f('Hit rate at least','prob',[[0,'Any'],[60,'60%'],[70,'70%'],[80,'80%']])+f('Players per team','perTeam',[[0,'Any'],[1,'Max 1'],[2,'Max 2']])+
     f('Same game','oneGame',[['false','Same game OK'],['true','One leg per game']])+(P.on.NBA?f('NBA minutes','mins',[['PREFER','Prefer 24+'],['ONLY','24+ only'],['ANY','Any']]):'')+
     f('Sportsbook','book',[['ANY','Any sportsbook']].concat(books().map(function(b){return [b,esc(b)];})))+
@@ -1042,8 +1069,8 @@ function options(){
 function count(s,key,side){var m={};D[s].plays.forEach(function(x){if(x.side===side&&x.cats.indexOf(key)>=0)m[pid(x)]=1;});return Object.keys(m).length;}
 function card(s,it){
   var v=sel[s+'|'+it.key]||{};
-  var b=function(side){return '<button type="button" class="'+(side==='OVER'?'ov':'un')+(v[side]?' on':'')+'" aria-pressed="'+!!v[side]+'" data-a="side" data-s="'+s+'" data-k="'+esc(it.key)+'" data-v="'+side+'">'+(side==='OVER'?'Over':'Under')+' '+count(s,it.key,side)+'</button>';};
-  return '<div class="lx-card'+(picked(s,it.key)?' on':'')+'"><button type="button" class="nm" data-a="cat" data-s="'+s+'" data-k="'+esc(it.key)+'">'+esc(it.label)+(picked(s,it.key)?' &#10003;':'')+'</button><div class="sides">'+(it.fixed?b(it.fixed):b('OVER')+b('UNDER'))+'</div></div>';
+  var b=function(side){return '<button type="button" class="'+(side==='OVER'?'ov':'un')+(v[side]?' on':'')+'" aria-pressed="'+!!v[side]+'" data-a="side" data-s="'+s+'" data-k="'+esc(it.key)+'" data-v="'+side+'">'+(v[side]?'&#10003; ':'')+(side==='OVER'?'Overs':'Unders')+' '+count(s,it.key,side)+'</button>';};
+  return '<div class="lx-card'+(picked(s,it.key)?' on':'')+'"><button type="button" class="nm" data-a="cat" data-s="'+s+'" data-k="'+esc(it.key)+'">'+esc(it.label)+(picked(s,it.key)?' &#10003;':'')+'</button><div class="sides">'+(it.fixed?b(it.fixed):P.side!=='ALL'?b(P.side):b('OVER')+b('UNDER'))+'</div></div>';
 }
 function waiting(){return '<div class="empty">'+(active().length?(active().some(function(s){return ST[s]&&ST[s].state==='loading';})?'Loading saved picks from your apps&hellip; this can take a minute.':'No saved picks loaded. Check the sport buttons above.'):'Switch on at least one sport above.')+'</div>';}
 function main(){
@@ -1055,9 +1082,9 @@ function main(){
     el.innerHTML='<h2>Browse Plays<span style="color:#fff;font-size:11px">Tap + to add a play to your slip</span></h2><input type="search" id="lxFind" placeholder="Search a player, team, market or sport" value="'+esc(P.find)+'"><div class="lx-list" id="lxList"></div>';
     $('lxFind').oninput=function(){P.find=this.value;list();};list();return;
   }
-  var h='<h2>'+title+'</h2><div class="bulk"><button type="button" data-a="bulk" data-v="ALL">Select all</button><button type="button" data-a="bulk" data-v="OVER">All Overs</button><button type="button" data-a="bulk" data-v="UNDER">All Unders</button><button type="button" data-a="bulk" data-v="">Clear tab</button></div>',any=false;
+  var h='<h2>'+title+'</h2><div class="bulk"><button type="button" data-a="bulk" data-v="ALL">Select all</button><button type="button" data-a="bulk" data-v="">Clear tab</button></div>',any=false;
   loaded().forEach(function(s){
-    var items=D[s].items.filter(function(i){return i.tab===P.tab;});if(!items.length)return;any=true;
+    var items=D[s].items.filter(function(i){return i.tab===P.tab&&shows(i);});if(!items.length)return;any=true;
     h+='<div class="sh"><span>'+ICON[s]+' '+s+' &middot; '+NAME[s]+'</span><span>'+items.length+'</span></div><div class="lx-cards">'+items.map(function(i){return card(s,i);}).join('')+'</div>';
   });
   var y=el.scrollTop;el.innerHTML=h+(any?'':loaded().length?'<div class="empty">The sports switched on have no lists on this tab.</div>':waiting());el.scrollTop=y;
@@ -1136,7 +1163,13 @@ document.addEventListener('click',function(e){
   if(a==='build'){build(false);return;}
   if(a==='fresh'){build(true);return;}
   if(a==='clear'){clearSel();options();main();return;}
-  if(a==='side'){var cur=sel[s+'|'+k]||(sel[s+'|'+k]={});cur[v]=!cur[v];options();main();return;}
+  if(a==='mode'){var had=P.slips.length>0||/players? match/.test(P.note);setMode(v);refresh(had);return;}
+  if(a==='side'){
+    var had2=P.slips.length>0||/players? match/.test(P.note),it2=D[s].items.filter(function(i){return i.key===k;})[0],flip=P.side!==v;
+    if(!flip&&picked(s,k))delete sel[s+'|'+k];else{if(flip)setMode(v);select(s,it2,v);}
+    if(flip)refresh(had2);else{options();main();}
+    return;
+  }
   if(a==='cat'){var it=D[s].items.filter(function(i){return i.key===k;})[0];if(picked(s,k))delete sel[s+'|'+k];else select(s,it,'ALL');options();main();return;}
   if(a==='bulk'){loaded().forEach(function(sp){D[sp].items.filter(function(i){return i.tab===P.tab;}).forEach(function(i){if(!v)delete sel[sp+'|'+i.key];else select(sp,i,v);});});options();main();return;}
   if(a==='add'){
