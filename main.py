@@ -1686,7 +1686,7 @@ def _mt_book(name, have=()):
     name = _mt_re.sub(r"(?i)\bCA\s*-?\s*ON\b\s*$", "", name.strip())
     clean = " ".join(_mt_re.sub(r"[^\w .&+-]|_", "", name).split())[:30].strip()
     key = _mt_norm(clean)
-    if not key:
+    if not key or key.startswith("sportsbook") or key in ("bookunavailable", "unknown", "na"):
         return ""
     return next((h for h in have if _mt_norm(h) == key), None) or _MT_KNOWN.get(key, clean)
 
@@ -2022,7 +2022,7 @@ function myBooks(){
 }
 function bookOf(name){
   var clean=String(name||'').replace(/\([^)]*\)/g,' ').trim().replace(/\bCA\s*-?\s*ON\b\s*$/i,'').replace(/[^a-zA-Z0-9\u00c0-\u024f .&+-]/g,'').replace(/\s+/g,' ').trim().slice(0,30).trim(),k=norm(clean);
-  if(!k)return 'Other';
+  if(!k||/^(sportsbook|bookunavailable$|unknown$|na$)/.test(k))return 'Other';
   var hit=myBooks().concat(KNOWN).filter(function(b){return norm(b)===k;})[0];
   return hit||ALIAS[k]||clean;
 }
@@ -2296,7 +2296,7 @@ function myBooks(){
 }
 function bookOf(name){
   var clean=String(name||'').replace(/\([^)]*\)/g,' ').trim().replace(/\bCA\s*-?\s*ON\b\s*$/i,'').replace(/[^a-zA-Z0-9\u00c0-\u024f .&+-]/g,'').replace(/\s+/g,' ').trim().slice(0,30).trim(),k=norm(clean);
-  if(!k)return 'Other';
+  if(!k||/^(sportsbook|bookunavailable$|unknown$|na$)/.test(k))return 'Other';
   var hit=myBooks().concat(KNOWN).filter(function(b){return norm(b)===k;})[0];
   return hit||ALIAS[k]||clean;
 }
