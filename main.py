@@ -1682,7 +1682,9 @@ def _mt_norm(name):
 
 def _mt_book(name, have=()):
     """Tidy sportsbook name, matched to one the member already has. "" if there is none."""
-    clean = " ".join(_mt_re.sub(r"[^\w .&+-]|_", "", str(name or "")).split())[:30].strip()
+    name = _mt_re.sub(r"\([^)]*\)", " ", str(name or ""))
+    name = _mt_re.sub(r"(?i)\bCA\s*-?\s*ON\b\s*$", "", name.strip())
+    clean = " ".join(_mt_re.sub(r"[^\w .&+-]|_", "", name).split())[:30].strip()
     key = _mt_norm(clean)
     if not key:
         return ""
@@ -1964,6 +1966,9 @@ button.mpt-dot.mpt-dot{width:22px!important;height:22px!important;min-width:22px
 .mpt-book:hover,.mpt-book.on{border-color:#c29530}.mpt-book.on{background:#2a2414}
 .mpt-newbook{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
 .mpt-newbook .mpt-btn{padding:6px 10px;font-size:.76rem}
+.mpt-pick{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px;max-height:30vh;overflow:auto}
+.mpt-cell{display:flex;flex-direction:column;gap:5px;width:140px}
+.mpt-cell .mpt-book{width:100%}.mpt-cell input{width:100%}
 .mpt-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:22px;z-index:100700;background:#c29530;color:#111111;font-weight:900;padding:11px 18px;border-radius:10px;max-width:90vw}
 </style>
 <style>
@@ -2014,7 +2019,7 @@ function myBooks(){
   return Object.keys(seen).sort(function(a,b){return (b==='bet365')-(a==='bet365')||a.localeCompare(b);});
 }
 function bookOf(name){
-  var clean=String(name||'').replace(/[^a-zA-Z0-9\u00c0-\u024f .&+-]/g,'').replace(/\s+/g,' ').trim().slice(0,30).trim(),k=norm(clean);
+  var clean=String(name||'').replace(/\([^)]*\)/g,' ').trim().replace(/\bCA\s*-?\s*ON\b\s*$/i,'').replace(/[^a-zA-Z0-9\u00c0-\u024f .&+-]/g,'').replace(/\s+/g,' ').trim().slice(0,30).trim(),k=norm(clean);
   if(!k)return 'Other';
   var hit=myBooks().concat(KNOWN).filter(function(b){return norm(b)===k;})[0];
   return hit||ALIAS[k]||clean;
@@ -2288,7 +2293,7 @@ function myBooks(){
   return Object.keys(seen).sort(function(a,b){return (b==='bet365')-(a==='bet365')||a.localeCompare(b);});
 }
 function bookOf(name){
-  var clean=String(name||'').replace(/[^a-zA-Z0-9\u00c0-\u024f .&+-]/g,'').replace(/\s+/g,' ').trim().slice(0,30).trim(),k=norm(clean);
+  var clean=String(name||'').replace(/\([^)]*\)/g,' ').trim().replace(/\bCA\s*-?\s*ON\b\s*$/i,'').replace(/[^a-zA-Z0-9\u00c0-\u024f .&+-]/g,'').replace(/\s+/g,' ').trim().slice(0,30).trim(),k=norm(clean);
   if(!k)return 'Other';
   var hit=myBooks().concat(KNOWN).filter(function(b){return norm(b)===k;})[0];
   return hit||ALIAS[k]||clean;
