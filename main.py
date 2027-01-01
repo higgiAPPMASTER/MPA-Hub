@@ -744,6 +744,7 @@ DASHBOARD_HTML = BASE_STYLE + """
     <span style="color:#ffffff;font-size:12px" class="hide-sm">{email}</span>
     <span style="background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.2);color:#4ade80;font-size:11px;font-weight:700;padding:4px 12px;border-radius:999px;white-space:nowrap">✓ ACTIVE</span>
     {admin_link}
+    <a href="/tracker" class="nav-link">&#128200; Bet Tracker</a>
     <a href="/logout" class="nav-link">Logout</a>
   </div>
 </nav>
@@ -780,6 +781,7 @@ DASHBOARD_HTML = BASE_STYLE + """
       <a href="#" onclick="openApp('https://nfl-money-bombs.onrender.com');return false;" class="btn" style="width:100%;text-align:center;margin-top:auto">🎯 OPEN PICKS</a>
     </div>
   </div>
+<!--MY_RECORDS-->
 </div>
 <script>
 var _hubTok='__HUB_TOKEN__';
@@ -1584,11 +1586,415 @@ async def dashboard(request: Request):
                   '<a href="/admin" style="color:#f59e0b;font-size:12px;font-weight:700;'
                   'text-decoration:none" class="nav-link">⚙️ Admin</a>') if is_admin(request) else ""
     return (DASHBOARD_HTML
+            .replace("<!--MY_RECORDS-->", _HUB_TRACKER_CSS + _HUB_STRIP)
             .replace("{admin_link}", admin_link)
             .replace("{email}", user)
             .replace("__IS_ADMIN__", "true" if is_admin(request) else "false")
             .replace("__ADMIN_TOKEN__", os.environ.get("INTERNAL_API_TOKEN", "") if is_admin(request) else "")
             .replace("__HUB_TOKEN__", make_app_token(user)))
+
+# ═══ HUB BET TRACKER ═══
+# One screen for every sport. The saved bets live with the four apps' shared tracker,
+# so the hub asks an app for them using the signed-in member's own token.
+def _hub_tracker_auths(email):
+    """The member's token; the owner also has bets saved through the admin link."""
+    auths = [({"Authorization": "Bearer " + make_app_token(email)}, {})]
+    secret = os.environ.get("INTERNAL_API_TOKEN", "")
+    if secret and ADMIN_EMAIL and email == ADMIN_EMAIL:
+        auths.append(({}, {"admin": secret}))
+    return auths
+
+
+async def _hub_tracker_call(method, path, auth, body=None, params=None, timeout=45):
+    """Ask one app; if it is unavailable try the next (all four share the same bets)."""
+    import httpx
+    headers, query = auth
+    last = (503, {"detail": "Your tracker could not be reached. Please try again."})
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        for sport in ("NHL", "NBA", "NFL", "MLB"):
+            try:
+                r = await client.request(method, SPORT_APPS[sport] + path, headers=headers,
+                                         params={**query, **(params or {})}, json=body)
+                data = r.json()
+            except httpx.ConnectError:
+                continue
+            except Exception:
+                if method == "GET":
+                    continue
+                break
+            if r.status_code < 500:
+                return r.status_code, data
+            last = (r.status_code, data)
+            if method != "GET":
+                break
+    return last
+
+
+def _hub_member(request):
+    email = get_user(request)
+    return email or ""
+
+
+@app.get("/api/tracker")
+async def hub_tracker_list(request: Request):
+    email = _hub_member(request)
+    if not email:
+        return JSONResponse({"detail": "Please log in again."}, status_code=401)
+    out = None
+    for i, auth in enumerate(_hub_tracker_auths(email)):
+        code, data = await _hub_tracker_call("GET", "/api/tracker", auth)
+        if code != 200:
+            return JSONResponse(data, status_code=502 if code in (401, 403) else code)
+        if out is None:
+            out = data
+        else:
+            seen = {s["id"] for s in out["slips"]}
+            out["slips"] += [dict(s, owner=True) for s in data["slips"] if s["id"] not in seen]
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/tracker/update")
+async def hub_tracker_update(request: Request):
+    email = _hub_member(request)
+    if not email:
+        return JSONResponse({"detail": "Please log in again."}, status_code=401)
+    body = await request.json()
+    code, data = 404, {"detail": "That bet was not found."}
+    for auth in _hub_tracker_auths(email):
+        code, data = await _hub_tracker_call("POST", "/api/tracker/update", auth, body=body)
+        if code != 404:
+            break
+    return JSONResponse(data, status_code=502 if code in (401, 403) else code)
+
+
+@app.post("/api/tracker/grade")
+async def hub_tracker_grade(request: Request):
+    email = _hub_member(request)
+    if not email:
+        return JSONResponse({"detail": "Please log in again."}, status_code=401)
+    graded, failed = 0, []
+    for auth in _hub_tracker_auths(email):
+        code, data = await _hub_tracker_call("POST", "/api/tracker/grade", auth, body={},
+                                             params={"everywhere": 1}, timeout=240)
+        if code != 200:
+            return JSONResponse({"detail": "Results could not be checked. Please try again."}, status_code=502)
+        graded += int(data.get("graded") or 0)
+        failed += [s for s in data.get("failed") or [] if s not in failed]
+    return JSONResponse({"graded": graded, "failed": failed})
+
+
+_HUB_TRACKER_CSS = r"""<style>
+#mptOv,#mptAsk{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:10150;overflow:auto;display:none;color:#ffffff;font-family:inherit;-webkit-overflow-scrolling:touch}
+#mptAsk{z-index:100600}
+.mpt-box{max-width:1100px;margin:14px auto;background:#111111;border:2px solid #c29530;border-radius:14px;padding:16px;box-sizing:border-box}
+#mptAsk .mpt-box{max-width:520px}
+.mpt-box *{box-sizing:border-box}
+.mpt-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.mpt-title{font-size:1.5rem;font-weight:900;color:#ffffff}.mpt-title b{color:#c29530}
+.mpt-btn{background:#1c1c1c;color:#ffffff;border:1px solid #c29530;border-radius:9px;padding:8px 14px;font-weight:800;cursor:pointer;font-size:.85rem;font-family:inherit}
+.mpt-btn.gold{background:#c29530;color:#111111}
+.mpt-tabs{display:flex;gap:8px;margin:14px 0;flex-wrap:wrap}
+.mpt-row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px}
+.mpt-row label{font-size:.7rem;font-weight:800;display:flex;flex-direction:column;gap:4px;text-transform:uppercase}
+.mpt-box input,.mpt-box select{background:#1c1c1c;color:#ffffff;border:1px solid #c29530;border-radius:8px;padding:7px 9px;font-family:inherit;color-scheme:dark}
+.mpt-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.mpt-tile{background:#1c1c1c;border:1px solid #c29530;border-radius:12px;padding:13px;min-width:0}
+.mpt-tile .k{font-size:.68rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.mpt-tile .v{font-size:1.5rem;font-weight:900;margin:8px 0 4px;overflow-wrap:anywhere}
+.mpt-tile .s{font-size:.75rem;color:#c29530;font-weight:700}
+.mpt-up{color:#4ade80!important}.mpt-dn{color:#f87171!important}
+.mpt-card{background:#1c1c1c;border:1px solid #c29530;border-radius:12px;padding:12px;margin-top:12px}
+.mpt-card h4{margin:0 0 8px;color:#c29530;font-size:1rem}
+.mpt-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.mpt-day{min-height:58px;border:1px solid #444444;border-radius:8px;padding:4px;font-size:.72rem;font-weight:800;cursor:pointer;overflow:hidden}
+.mpt-day.has{border-color:#c29530}.mpt-day.sel{background:#2a2414}
+.mpt-box table.mpt-perf{display:table!important;width:100%!important;border-collapse:collapse;font-size:.85rem}.mpt-perf th,.mpt-perf td{padding:9px 6px;text-align:right;font-weight:800;white-space:nowrap}.mpt-perf th:first-child,.mpt-perf td:first-child{text-align:left}
+.mpt-bet{border:1px solid #c29530;border-radius:10px;padding:10px;margin-top:8px;background:#111111}
+.mpt-bet .h{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:800;font-size:.85rem}
+.mpt-leg{font-size:.8rem;padding:4px 0;border-bottom:1px solid #333333}
+.mpt-tag{border:1px solid currentColor;border-radius:6px;padding:1px 7px;font-size:.7rem}
+.mpt-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.mpt-acts .mpt-btn{padding:5px 9px;font-size:.74rem}
+.mpt-add{display:inline-flex;align-items:center;gap:7px;background:#1c1c1c;color:#ffffff;border:1px solid #c29530;border-radius:999px;padding:5px 12px 5px 8px;margin:6px 6px 6px 0;font-weight:800;font-size:.76rem;cursor:pointer;font-family:inherit}
+.mpt-add i{width:15px;height:15px;border-radius:50%;background:#c29530;color:#111111;font-style:normal;display:inline-flex;align-items:center;justify-content:center;font-size:.8rem;line-height:1}
+.mpt-add.mpt-in{flex:0 0 auto;margin:0;white-space:nowrap}.mpt-add.mpt-line{float:none;align-self:flex-end;grid-column:1/-1;flex-basis:auto}
+.mpt-host.mpt-host{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.mpt-main{flex:1 1 230px;min-width:0;white-space:normal}
+#fcBox tr.fc-open td,#fcBox tr.fc-open td *:not(button){white-space:normal}
+@media (max-width:600px){.mpt-host.mpt-host{display:block}#fcBox .fc-tk{max-width:calc(100vw - 96px)}.mpt-host .mpt-add.mpt-in{margin-top:8px}}
+.mpt-add.all{display:flex;width:max-content;max-width:100%;margin:8px 0;background:#c29530;color:#111111}.mpt-add.all i{background:#111111;color:#c29530}
+#rrBox button.mpt-add{background:#1c1c1c;color:#ffffff;border:1px solid #c29530;border-radius:999px;padding:5px 12px 5px 8px;font-size:.76rem}
+#rrBox button.mpt-add.all{display:inline-flex;background:#c29530;color:#111111;margin:4px 0;vertical-align:middle}
+#rrBox .rr-day>.rr-date{display:inline-block;margin:8px 10px 4px 0;vertical-align:middle}
+button.mpt-dot.mpt-dot{width:22px!important;height:22px!important;min-width:22px!important;border-radius:50%!important;background:#c29530!important;color:#111111!important;border:0!important;font-size:15px!important;font-weight:900!important;cursor:pointer;margin:0 7px 0 0!important;vertical-align:middle;padding:0!important;line-height:22px!important;text-align:center}
+.mpt-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:22px;z-index:100700;background:#c29530;color:#111111;font-weight:900;padding:11px 18px;border-radius:10px;max-width:90vw}
+</style>
+<style>
+.mpt-box{font-family:'Source Sans Pro',sans-serif}
+.mpt-title{font-family:'Playfair Display',serif}
+.mpt-box label{margin:0;color:#ffffff;letter-spacing:0}
+.mpt-box a.mpt-btn{text-decoration:none;display:inline-block}
+.mpt-box input[type=date],.mpt-box input[type=number]{width:auto}
+.mpt-sports{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0}
+.mpt-sport{display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;background:#1c1c1c;color:#ffffff;border:2px solid #444444;border-radius:12px;padding:13px;cursor:pointer;font-family:'Source Sans Pro',sans-serif;min-width:0}
+.mpt-sport:hover{border-color:#c29530}
+.mpt-sport.on{border-color:#c29530;background:#2a2414}
+.mpt-sport .nm{font-family:'Playfair Display',serif;font-weight:900;font-size:1rem}
+.mpt-sport .pl{font-size:1.45rem;font-weight:900}
+.mpt-sport .sm{font-size:.76rem;font-weight:700;color:#ffffff}
+@media (max-width:560px){.mpt-sports{grid-template-columns:repeat(2,minmax(0,1fr))}.mpt-sports .mpt-sport:first-child{grid-column:1/-1}}
+</style>"""
+_HUB_TRACKER_BODY = r"""
+<div style="max-width:1150px;margin:0 auto;padding:100px 12px 50px"><div class="mpt-box" id="mptBox"></div></div>
+<script>
+(function(){
+var D=null,TAB='dash',FROM='',TO='',SPT='',GRP='day',MONTH='',DAY='',SHOWN=60;
+function $(id){return document.getElementById(id);}
+function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function money(v){var n=Number(v)||0;return (n<0?'-$':'$')+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});}
+function sgn(v){return (v>0?'+':'')+money(v);}
+function am(o){return o==null?'-':(o>0?'+':'')+o;}
+function cl(v){return v>0?'mpt-up':v<0?'mpt-dn':'';}
+function dec(o){return 1+(o>0?o/100:100/Math.abs(o));}
+function amer(d){return d>=2?Math.round((d-1)*100):Math.round(-100/(d-1));}
+function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function api(path,body,extra){
+  var q=new URLSearchParams(location.search),p=new URLSearchParams(extra||{}),h={};
+  var t=q.get('token')||'';try{t=t||localStorage.getItem('__mpa_token')||'';}catch(x){}
+  if(q.get('admin'))p.set('admin',q.get('admin'));
+  if(t)h['Authorization']='Bearer '+t;
+  var o={headers:h,cache:'no-store'};
+  if(body!==undefined){o.method='POST';h['Content-Type']='application/json';o.body=JSON.stringify(body);}
+  var s=p.toString();
+  return fetch(path+(s?'?'+s:''),o).then(function(r){return r.json().catch(function(){return {};}).then(function(j){
+    if(r.status===401){location.href='/login';}
+    if(!r.ok)throw new Error(j.detail||'Something went wrong. Please try again.');return j;});});
+}
+function toast(msg){var t=document.createElement('div');t.className='mpt-toast';t.textContent=msg;document.body.appendChild(t);setTimeout(function(){t.remove();},3500);}
+function load(){return api('/api/tracker').then(function(j){D=j;});}
+
+/* ── tracker screen ── */
+function list(){return (D.slips||[]).filter(function(s){
+  return (!FROM||s.date>=FROM)&&(!TO||s.date<=TO)&&(!SPT||s.legs.some(function(l){return l.sport===SPT;}));}).sort(function(x,y){return x.date<y.date?1:x.date>y.date?-1:0;});}
+function stats(a){
+  var r={w:0,l:0,p:0,pe:0,net:0,risk:0,pending:0,today:0,units:0,odds:0,no:0,stake:0};
+  a.forEach(function(s){
+    r.stake+=s.stake;
+    if(s.odds){r.odds+=dec(s.odds);r.no++;}
+    if(s.result==='PENDING'||s.profit==null){r.pe++;r.pending+=s.stake;return;}
+    if(s.result==='WIN')r.w++;else if(s.result==='LOSS')r.l++;else r.p++;
+    r.net+=s.profit;if(s.result!=='PUSH'&&s.result!=='VOID')r.risk+=s.stake;
+    if(s.date===D.today)r.today+=s.profit;
+  });
+  return r;
+}
+function tile(k,v,s,c){return '<div class="mpt-tile"><div class="k">'+k+'</div><div class="v '+(c||'')+'">'+v+'</div><div class="s">'+s+'</div></div>';}
+function tiles(a){
+  var r=stats(a),n=r.w+r.l;
+  return '<div class="mpt-tiles">'
+    +tile('Total profit',sgn(r.net),'Pending '+money(r.pending),cl(r.net))
+    +tile("Today's profit",sgn(r.today),D.today,cl(r.today))
+    +tile('Win rate',n?(r.w/n*100).toFixed(1)+'%':'-',r.w+'W - '+r.l+'L'+(r.p?' - '+r.p+'P':''))
+    +tile('ROI',r.risk?(r.net/r.risk*100).toFixed(1)+'%':'-',a.length+' total bets',cl(r.net))
+    +tile('Units',(r.net>0?'+':'')+(r.net/(D.unit||1)).toFixed(1),'Unit '+money(D.unit),cl(r.net))
+    +tile('Average odds',r.no?am(amer(r.odds/r.no)):'-',a.length?'Avg stake '+money(r.stake/a.length):'No bets yet')
+    +'</div>';
+}
+function bucket(d){
+  if(GRP==='month')return d.slice(0,7);
+  if(GRP==='week'){var x=new Date(d+'T12:00:00');x.setDate(x.getDate()-((x.getDay()+6)%7));return x.getFullYear()+'-'+('0'+(x.getMonth()+1)).slice(-2)+'-'+('0'+x.getDate()).slice(-2);}
+  return d;
+}
+function chart(a){
+  var m={};a.forEach(function(s){if(s.profit!=null&&s.result!=='PENDING'){var k=bucket(s.date);m[k]=(m[k]||0)+s.profit;}});
+  var keys=Object.keys(m).sort().slice(-60);
+  var h='<div class="mpt-card"><div class="mpt-top"><h4>Profit &amp; Loss</h4><select aria-label="Chart period" onchange="mptSet(\'grp\',this.value)">'
+    +['day|Daily','week|Weekly','month|Monthly'].map(function(o){var p=o.split('|');return '<option value="'+p[0]+'"'+(GRP===p[0]?' selected':'')+'>'+p[1]+'</option>';}).join('')+'</select></div>';
+  if(!keys.length)return h+'<div>No graded bets yet. Your chart starts after your first result.</div></div>';
+  var max=Math.max.apply(null,keys.map(function(k){return Math.abs(m[k]);}))||1,W=1000,H=220,step=W/keys.length,bw=Math.max(2,Math.min(40,step*.7));
+  h+='<div style="font-size:.7rem">'+money(max)+'</div><svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" style="width:100%;height:220px;display:block"><line x1="0" y1="'+H/2+'" x2="'+W+'" y2="'+H/2+'" stroke="#c29530" stroke-width="1"/>';
+  keys.forEach(function(k,i){var v=m[k],ph=Math.abs(v)/max*(H/2-4);h+='<rect x="'+(i*step+(step-bw)/2)+'" y="'+(v>=0?H/2-ph:H/2)+'" width="'+bw+'" height="'+Math.max(1,ph)+'" fill="'+(v>=0?'#4ade80':'#f87171')+'"><title>'+k+': '+sgn(v)+'</title></rect>';});
+  return h+'</svg><div class="mpt-top" style="font-size:.7rem"><span>'+keys[0]+'</span><span>-'+money(max)+'</span><span>'+keys[keys.length-1]+'</span></div></div>';
+}
+function analytics(a){
+  var done=a.filter(function(s){return s.profit!=null&&s.result!=='PENDING';}).slice().sort(function(x,y){return x.date<y.date?-1:x.date>y.date?1:0;});
+  var w=0,l=0,bw=0,bl=0;
+  done.forEach(function(s){if(s.result==='WIN'){w++;l=0;bw=Math.max(bw,w);}else if(s.result==='LOSS'){l++;w=0;bl=Math.max(bl,l);}});
+  var names={NBA:'Basketball',NFL:'Football',NHL:'Hockey',MLB:'Baseball'},by={},tracked={};
+  a.forEach(function(s){
+    var set={};s.legs.forEach(function(x){set[x.sport]=1;tracked[x.sport]=1;});
+    var k=Object.keys(set),n=k.length>1?'Multi-sport':(names[k[0]]||k[0]);(by[n]=by[n]||[]).push(s);
+  });
+  var rows=Object.keys(by).map(function(n){var r=stats(by[n]);r.name=n;return r;}).sort(function(x,y){return y.net-x.net;});
+  var h='<div class="mpt-card"><h4>Analytics</h4><div style="margin-bottom:10px">Deep dive into your betting performance</div><div class="mpt-tiles">'
+    +tile('&#127942; Best win streak',bw,'Wins in a row','mpt-up')
+    +tile('&#9888;&#65039; Worst loss streak',bl,'Losses in a row','mpt-dn')
+    +tile('&#127919; Total bets',a.length,done.length+' graded')
+    +tile('&#128200; Sports tracked',Object.keys(tracked).length,Object.keys(tracked).join(', ')||'None yet')
+    +'</div></div><div class="mpt-card"><h4>Performance by Sport</h4>';
+  if(!rows.length)return h+'<div>No bets yet.</div></div>';
+  h+='<div style="overflow-x:auto"><table class="mpt-perf"><tr><th>Sport</th><th>W-L</th><th>Win%</th><th>Profit</th><th>ROI</th></tr>';
+  rows.forEach(function(r){var n=r.w+r.l;
+    h+='<tr><td>'+esc(r.name)+'</td><td>'+r.w+'-'+r.l+'</td><td>'+(n?(r.w/n*100).toFixed(1)+'%':'-')+'</td><td class="'+cl(r.net)+'">'+sgn(r.net)+'</td><td class="'+cl(r.net)+'">'+(r.risk?(r.net>0?'+':'')+(r.net/r.risk*100).toFixed(1)+'%':'-')+'</td></tr>';});
+  return h+'</table></div></div>';
+}
+function tag(r){return '<span class="mpt-tag '+(r==='WIN'?'mpt-up':r==='LOSS'?'mpt-dn':'')+'">'+r+'</span>';}
+function bet(s){
+  return '<div class="mpt-bet"><div class="h"><span>'+s.date+' &middot; '+(s.legs.length>1?s.legs.length+'-leg parlay':'Single')+' &middot; '+am(s.odds)+' &middot; '+money(s.stake)+'</span><span>'+tag(s.result)+(s.profit!=null&&s.result!=='PENDING'?' <span class="'+cl(s.profit)+'">'+sgn(s.profit)+'</span>':'')+'</span></div>'
+    +(s.source?'<div style="font-size:.72rem;color:#c29530;font-weight:700;margin:3px 0">'+esc(s.source)+'</div>':'')
+    +s.legs.map(function(l){return '<div class="mpt-leg">'+(window.mpaPlBtn?window.mpaPlBtn(l):'<b>'+esc(l.name)+'</b>')+' '+esc(l.sport)+(l.team?' &middot; '+esc(l.team)+(l.opp?' vs '+esc(l.opp):''):'')+' &mdash; '+esc([l.side,l.line==null?'':l.line,l.market].join(' ').trim())+' &middot; '+am(l.odds)+(l.book?' '+esc(l.book):'')+' '+(l.result!=='PENDING'?tag(l.result)+(l.actual!=null?' actual '+l.actual:''):'')+'</div>';}).join('')
+    +'<div class="mpt-acts">'+['WIN','LOSS','PUSH'].map(function(r){return '<button type="button" class="mpt-btn" onclick="mptMark(\''+s.id+'\',\''+r+'\')">Mark '+r.toLowerCase()+'</button>';}).join('')
+    +(s.manual?'<button type="button" class="mpt-btn" onclick="mptMark(\''+s.id+'\',\'PENDING\')">Auto grade</button>':'')
+    +'<button type="button" class="mpt-btn" onclick="mptEdit(\''+s.id+'\')">Edit stake / odds</button>'
+    +'<button type="button" class="mpt-btn" onclick="mptDel(\''+s.id+'\')">Delete</button></div></div>';
+}
+function bets(a){
+  if(!a.length)return '<div class="mpt-card">No bets here yet. Open a picks list and tap <b>Add</b> to track a ticket.</div>';
+  return a.slice(0,SHOWN).map(bet).join('')+(a.length>SHOWN?'<div class="mpt-acts"><button type="button" class="mpt-btn gold" onclick="mptMore()">Show more ('+(a.length-SHOWN)+')</button></div>':'');
+}
+function calendar(a){
+  if(!MONTH)MONTH=D.today.slice(0,7);
+  var y=+MONTH.slice(0,4),mo=+MONTH.slice(5,7),days=new Date(y,mo,0).getDate(),lead=new Date(y,mo-1,1).getDay(),m={},n={},total=0;
+  a.forEach(function(s){if(s.date.slice(0,7)!==MONTH)return;n[s.date]=(n[s.date]||0)+1;if(s.profit!=null&&s.result!=='PENDING'){m[s.date]=(m[s.date]||0)+s.profit;total+=s.profit;}});
+  var h='<div class="mpt-card"><div class="mpt-top"><button type="button" class="mpt-btn" onclick="mptMonth(-1)">&#8249; Previous</button><b>'+new Date(y,mo-1,1).toLocaleString('en-US',{month:'long',year:'numeric'})+' <span class="'+cl(total)+'">'+sgn(total)+'</span></b><button type="button" class="mpt-btn" onclick="mptMonth(1)">Next &#8250;</button></div><div class="mpt-cal" style="margin-top:10px">'
+    +['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(function(d){return '<div style="text-align:center;font-size:.68rem;font-weight:900;color:#c29530">'+d+'</div>';}).join('');
+  for(var i=0;i<lead;i++)h+='<div></div>';
+  for(var d=1;d<=days;d++){var k=MONTH+'-'+('0'+d).slice(-2);
+    h+='<div class="mpt-day'+(n[k]?' has':'')+(DAY===k?' sel':'')+'" onclick="mptSet(\'day\',\''+k+'\')">'+d+(m[k]!=null?'<div class="'+cl(m[k])+'">'+(m[k]>0?'+':'')+Math.round(m[k])+'</div>':'')+(n[k]?'<div>'+n[k]+' bet'+(n[k]>1?'s':'')+'</div>':'')+'</div>';}
+  h+='</div></div>';
+  if(DAY&&DAY.slice(0,7)===MONTH)h+=bets(a.filter(function(s){return s.date===DAY;}));
+  return h;
+}
+function render(){
+  var box=$('mptBox');
+  var h='<div class="mpt-top"><div class="mpt-title">My Bet <b>Tracker</b></div><a class="mpt-btn" href="/dashboard">&#8592; Dashboard</a></div>';
+  if(!D){box.innerHTML=h+'<div class="mpt-card">Loading your tracker...</div>';return;}
+  h+=sportCards();
+  h+='<div class="mpt-tabs">'+['dash|Dashboard','cal|Calendar View','hist|Bet History'].map(function(t){var p=t.split('|');return '<button type="button" class="mpt-btn'+(TAB===p[0]?' gold':'')+'" onclick="mptSet(\'tab\',\''+p[0]+'\')">'+p[1]+'</button>';}).join('')+'</div>';
+  h+='<div class="mpt-row"><label>Start date<input type="date" value="'+FROM+'" onchange="mptSet(\'from\',this.value)"></label><label>End date<input type="date" value="'+TO+'" onchange="mptSet(\'to\',this.value)"></label>'
+    +'<label>My unit size ($)<input type="number" min="1" step="1" value="'+D.unit+'" style="width:110px" onchange="mptUnit(this.value)"></label>'
+    +'<button type="button" class="mpt-btn" onclick="mptGrade()">Get Results</button></div>';
+  var a=list();
+  if(TAB==='dash')h+=tiles(a)+chart(a)+analytics(a)+'<div class="mpt-card"><h4>Latest bets</h4>'+bets(a.slice(0,5))+'</div>';
+  else if(TAB==='cal')h+=calendar(a);
+  else h+=bets(a);
+  box.innerHTML=h;
+}
+function fail(e){toast(e.message||'Something went wrong.');}
+window.mptSet=function(k,v){if(k==='tab'){TAB=v;SHOWN=60;}else if(k==='from')FROM=v;else if(k==='to')TO=v;else if(k==='sport')SPT=v;else if(k==='grp')GRP=v;else if(k==='day')DAY=v;render();};
+window.mptMore=function(){SHOWN+=60;render();};
+window.mptMonth=function(n){var d=new Date(+MONTH.slice(0,4),+MONTH.slice(5,7)-1+n,1);MONTH=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2);DAY='';render();};
+function change(body){return api('/api/tracker/update',body).then(load).then(render).catch(fail);}
+window.mptUnit=function(v){change({unit:v});};
+window.mptMark=function(id,r){change({id:id,result:r});};
+window.mptDel=function(id){if(confirm('Delete this bet from your tracker?'))change({id:id,delete:true});};
+window.mptEdit=function(id){var s=D.slips.filter(function(x){return x.id===id;})[0];if(!s)return;
+  var st=prompt('Stake ($)',s.stake);if(st===null)return;var od=prompt('Odds you got (like -110 or +150)',s.odds==null?'':s.odds);if(od===null)return;
+  var b={id:id,stake:st};if(od!=='')b.odds=od;change(b);};
+window.mptGrade=function(){toast('Checking results...');api('/api/tracker/grade',{},{everywhere:1}).then(function(j){return load().then(function(){render();toast(j.graded+' bet'+(j.graded===1?'':'s')+' updated'+(j.failed.length?'. Could not check '+j.failed.join(', '):''));});}).catch(fail);};
+
+
+var SPORTS=[['','All Sports','&#127942;'],['NHL','Hockey','&#127954;'],['NBA','Basketball','&#127936;'],['NFL','Football','&#127944;'],['MLB','Baseball','&#9918;']];
+function sportCards(){
+  var all=(D.slips||[]).filter(function(s){return (!FROM||s.date>=FROM)&&(!TO||s.date<=TO);});
+  return '<div class="mpt-sports">'+SPORTS.map(function(p){
+    var a=all.filter(function(s){return !p[0]||s.legs.some(function(l){return l.sport===p[0];});}),r=stats(a),n=r.w+r.l;
+    return '<button type="button" class="mpt-sport'+(SPT===p[0]?' on':'')+'" aria-pressed="'+(SPT===p[0])+'" onclick="mptSet(\'sport\',\''+p[0]+'\')">'
+      +'<span class="nm">'+p[2]+' '+p[1]+'</span><span class="pl '+cl(r.net)+'">'+sgn(r.net)+'</span>'
+      +'<span class="sm">'+r.w+'W - '+r.l+'L'+(r.p?' - '+r.p+'P':'')+(n?' &middot; '+(r.w/n*100).toFixed(1)+'%':'')+'</span>'
+      +'<span class="sm">ROI '+(r.risk?(r.net>0?'+':'')+(r.net/r.risk*100).toFixed(1)+'%':'-')+' &middot; '+a.length+' bet'+(a.length===1?'':'s')+(r.pe?' &middot; '+r.pe+' pending':'')+'</span></button>';
+  }).join('')+'</div>';
+}
+
+var want=(new URLSearchParams(location.search).get('sport')||'').toUpperCase();
+if(['NHL','NBA','NFL','MLB'].indexOf(want)>=0)SPT=want;
+render();
+load().then(render).catch(function(e){$('mptBox').innerHTML='<div class="mpt-card">'+esc(e.message)+'</div><div class="mpt-acts"><button type="button" class="mpt-btn gold" onclick="location.reload()">Try again</button></div>';});
+})();
+</script>
+"""
+_HUB_STRIP = r"""
+  <div class="mpt-box" style="margin:28px 0 0">
+    <div class="mpt-top"><div class="mpt-title">My <b>Records</b></div><a class="mpt-btn gold" href="/tracker">&#128200; Open Bet Tracker</a></div>
+    <div id="mptStrip"><div class="mpt-card">Loading your records...</div></div>
+  </div>
+<script>
+(function(){
+var D=null,TAB='dash',FROM='',TO='',SPT='',GRP='day',MONTH='',DAY='',SHOWN=60;
+function $(id){return document.getElementById(id);}
+function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function money(v){var n=Number(v)||0;return (n<0?'-$':'$')+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});}
+function sgn(v){return (v>0?'+':'')+money(v);}
+function am(o){return o==null?'-':(o>0?'+':'')+o;}
+function cl(v){return v>0?'mpt-up':v<0?'mpt-dn':'';}
+function dec(o){return 1+(o>0?o/100:100/Math.abs(o));}
+function amer(d){return d>=2?Math.round((d-1)*100):Math.round(-100/(d-1));}
+function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function api(path,body,extra){
+  var q=new URLSearchParams(location.search),p=new URLSearchParams(extra||{}),h={};
+  var t=q.get('token')||'';try{t=t||localStorage.getItem('__mpa_token')||'';}catch(x){}
+  if(q.get('admin'))p.set('admin',q.get('admin'));
+  if(t)h['Authorization']='Bearer '+t;
+  var o={headers:h,cache:'no-store'};
+  if(body!==undefined){o.method='POST';h['Content-Type']='application/json';o.body=JSON.stringify(body);}
+  var s=p.toString();
+  return fetch(path+(s?'?'+s:''),o).then(function(r){return r.json().catch(function(){return {};}).then(function(j){
+    if(r.status===401){location.href='/login';}
+    if(!r.ok)throw new Error(j.detail||'Something went wrong. Please try again.');return j;});});
+}
+function toast(msg){var t=document.createElement('div');t.className='mpt-toast';t.textContent=msg;document.body.appendChild(t);setTimeout(function(){t.remove();},3500);}
+function load(){return api('/api/tracker').then(function(j){D=j;});}
+
+function stats(a){
+  var r={w:0,l:0,p:0,pe:0,net:0,risk:0,pending:0,today:0,units:0,odds:0,no:0,stake:0};
+  a.forEach(function(s){
+    r.stake+=s.stake;
+    if(s.odds){r.odds+=dec(s.odds);r.no++;}
+    if(s.result==='PENDING'||s.profit==null){r.pe++;r.pending+=s.stake;return;}
+    if(s.result==='WIN')r.w++;else if(s.result==='LOSS')r.l++;else r.p++;
+    r.net+=s.profit;if(s.result!=='PUSH'&&s.result!=='VOID')r.risk+=s.stake;
+    if(s.date===D.today)r.today+=s.profit;
+  });
+  return r;
+}
+
+var SPORTS=[['','All Sports','&#127942;'],['NHL','Hockey','&#127954;'],['NBA','Basketball','&#127936;'],['NFL','Football','&#127944;'],['MLB','Baseball','&#9918;']];
+function sportCards(){
+  var all=(D.slips||[]).filter(function(s){return (!FROM||s.date>=FROM)&&(!TO||s.date<=TO);});
+  return '<div class="mpt-sports">'+SPORTS.map(function(p){
+    var a=all.filter(function(s){return !p[0]||s.legs.some(function(l){return l.sport===p[0];});}),r=stats(a),n=r.w+r.l;
+    return '<button type="button" class="mpt-sport'+(SPT===p[0]?' on':'')+'" aria-pressed="'+(SPT===p[0])+'" onclick="mptSet(\'sport\',\''+p[0]+'\')">'
+      +'<span class="nm">'+p[2]+' '+p[1]+'</span><span class="pl '+cl(r.net)+'">'+sgn(r.net)+'</span>'
+      +'<span class="sm">'+r.w+'W - '+r.l+'L'+(r.p?' - '+r.p+'P':'')+(n?' &middot; '+(r.w/n*100).toFixed(1)+'%':'')+'</span>'
+      +'<span class="sm">ROI '+(r.risk?(r.net>0?'+':'')+(r.net/r.risk*100).toFixed(1)+'%':'-')+' &middot; '+a.length+' bet'+(a.length===1?'':'s')+(r.pe?' &middot; '+r.pe+' pending':'')+'</span></button>';
+  }).join('')+'</div>';
+}
+
+window.mptSet=function(k,v){location.href='/tracker'+(v?'?sport='+v:'');};
+load().then(function(){$('mptStrip').innerHTML=sportCards();}).catch(function(e){$('mptStrip').innerHTML='<div class="mpt-card">'+esc(e.message)+'</div>';});
+})();
+</script>
+"""
+
+_HUB_NAV = """
+<nav>
+  <a href="/dashboard" class="brand">
+    <img src="https://moneypicksarena.com/logo.png" alt="Money Picks Arena"/>
+    <span class="brand-text"><span class="m">Money </span><span class="p">Picks </span><span class="a">Arena</span></span>
+  </a>
+  <div class="nav-links">
+    <a href="/dashboard" class="nav-link">Dashboard</a>
+    <a href="/logout" class="nav-link">Logout</a>
+  </div>
+</nav>
+"""
+
+
+@app.get("/tracker", response_class=_ThemedHTML)
+async def hub_tracker_page(request: Request):
+    if not get_user(request):
+        return RedirectResponse(url="/login")
+    return BASE_STYLE + _HUB_TRACKER_CSS + _HUB_NAV + _HUB_TRACKER_BODY
+# ═══ END HUB BET TRACKER ═══
 
 # ── Logout ─────────────────────────────────────────────────────────────────────
 @app.get("/logout")
