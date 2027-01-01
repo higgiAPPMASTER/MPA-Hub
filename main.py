@@ -1966,9 +1966,11 @@ button.mpt-dot.mpt-dot{width:22px!important;height:22px!important;min-width:22px
 .mpt-book:hover,.mpt-book.on{border-color:#c29530}.mpt-book.on{background:#2a2414}
 .mpt-newbook{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
 .mpt-newbook .mpt-btn{padding:6px 10px;font-size:.76rem}
-.mpt-pick{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px;max-height:30vh;overflow:auto}
+.mpt-pick{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px;max-height:44vh;overflow:auto}
 .mpt-cell{display:flex;flex-direction:column;gap:5px;width:140px}
 .mpt-cell .mpt-book{width:100%}.mpt-cell input{width:100%}
+.mpt-box .mpt-cell label,.mpt-prices label{font-size:.68rem;font-weight:800;text-transform:uppercase;display:flex;flex-direction:column;gap:3px;margin:0;color:#ffffff}
+.mpt-prices{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.mpt-prices input{width:130px}
 .mpt-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:22px;z-index:100700;background:#c29530;color:#111111;font-weight:900;padding:11px 18px;border-radius:10px;max-width:90vw}
 </style>
 <style>
