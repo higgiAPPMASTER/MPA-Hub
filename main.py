@@ -1654,8 +1654,11 @@ def _mt_save(user, slips):
 
 
 def _mt_slips(user):
-    return [r["detail"] for r in _mt_rows(user)
-            if isinstance(r.get("detail"), dict) and r["detail"].get("legs")]
+    slips = [r["detail"] for r in _mt_rows(user)
+             if isinstance(r.get("detail"), dict) and r["detail"].get("legs")]
+    for s in slips:
+        s["book"] = _mt_slip_book(s)
+    return slips
 
 
 def _mt_unit(user):
@@ -1667,25 +1670,58 @@ def _mt_unit(user):
         return 10.0
 
 
-def _mt_bank(user):
+_MT_BOOKS = ("bet365", "DraftKings", "FanDuel", "BetMGM", "Caesars", "theScore", "bet99", "BetRivers", "Bally Bet", "Other")
+
+
+def _mt_book(name):
+    k = _mt_re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+    for start, label in (("bet365", "bet365"), ("draftkings", "DraftKings"), ("fanduel", "FanDuel"), ("betmgm", "BetMGM"),
+                         ("caesars", "Caesars"), ("williamhill", "Caesars"), ("thescore", "theScore"), ("espnbet", "theScore"),
+                         ("bet99", "bet99"), ("betrivers", "BetRivers"), ("bally", "Bally Bet")):
+        if k.startswith(start):
+            return label
+    return "Other"
+
+
+def _mt_slip_book(slip):
+    """The sportsbook a ticket was placed at; older bets use their picks' book."""
+    if slip.get("book") in _MT_BOOKS:
+        return slip["book"]
+    books = {_mt_book(l.get("book")) for l in slip["legs"]}
+    return books.pop() if len(books) == 1 else "Other"
+
+
+def _mt_banks(user):
     rows = _mt_call("GET", params={"app": "eq." + _MT_APP, "category": "eq." + user + ":__bank",
                                    "select": "detail", "limit": "1"}).json()
     d = rows[0].get("detail") if rows else None
-    return d if isinstance(d, dict) and d.get("start") else None
+    if not isinstance(d, dict):
+        return {}
+    # a bank saved before books existed is kept under Other
+    books = d["books"] if isinstance(d.get("books"), dict) else {"Other": d}
+    return {k: v for k, v in books.items() if k in _MT_BOOKS and isinstance(v, dict) and v.get("start")}
 
 
 def _mt_save_bank(user, raw):
-    start = _mt_num((raw or {}).get("start"), 0)
-    if not 0 < start <= 100000000:
-        raise HTTPException(status_code=400, detail="Starting bank must be more than 0.")
-    since = str(raw.get("from") or "")
-    if not _mt_re.fullmatch(r"\d{4}-\d{2}-\d{2}", since):
-        since = _mt_today()
-    risk = raw.get("risk") if raw.get("risk") in ("safe", "standard", "aggressive") else "standard"
+    raw = raw or {}
+    book = raw.get("book")
+    if book not in _MT_BOOKS:
+        raise HTTPException(status_code=400, detail="Choose a sportsbook first.")
+    banks = _mt_banks(user)
+    if raw.get("remove"):
+        banks.pop(book, None)
+    else:
+        start = _mt_num(raw.get("start"), 0)
+        if not 0 < start <= 100000000:
+            raise HTTPException(status_code=400, detail="Starting bank must be more than 0.")
+        since = str(raw.get("from") or "")
+        if not _mt_re.fullmatch(r"\d{4}-\d{2}-\d{2}", since):
+            since = _mt_today()
+        risk = raw.get("risk") if raw.get("risk") in ("safe", "standard", "aggressive") else "standard"
+        banks[book] = {"start": round(start, 2), "from": since, "risk": risk}
     _mt_call("POST", params={"on_conflict": "app,date,category,side"},
              json=[{"app": _MT_APP, "date": "2000-01-01", "category": user + ":__bank", "side": "ALL",
-                    "wins": 0, "losses": 0, "locked": False,
-                    "detail": {"start": round(start, 2), "from": since, "risk": risk}}],
+                    "wins": 0, "losses": 0, "locked": False, "detail": {"books": banks}}],
              extra={"Prefer": "resolution=merge-duplicates,return=minimal"})
 
 
@@ -1758,8 +1794,10 @@ def hub_tracker_list(request: Request):
             if s["id"] not in seen:
                 seen.add(s["id"])
                 slips.append(s)
-    bank = next((b for b in (_mt_bank(k) for k in keys) if b), None)
-    return JSONResponse({"slips": slips, "unit": _mt_unit(keys[0]), "bank": bank, "today": _mt_today()},
+    banks = {}
+    for user in reversed(keys):
+        banks.update(_mt_banks(user))
+    return JSONResponse({"slips": slips, "unit": _mt_unit(keys[0]), "banks": banks, "today": _mt_today()},
                         headers={"Cache-Control": "no-store"})
 
 
@@ -1776,7 +1814,9 @@ async def hub_tracker_update(request: Request):
 
     def work():
         if "bank" in body:
-            _mt_save_bank(user, body.get("bank"))
+            # a removed bank must go from every key the owner has
+            for key in (keys if (body.get("bank") or {}).get("remove") else [user]):
+                _mt_save_bank(key, body.get("bank"))
             return {"ok": True}
         if "unit" in body:
             unit = _mt_num(body.get("unit"), 0)
@@ -1798,6 +1838,10 @@ async def hub_tracker_update(request: Request):
             if not 0 < stake <= 1000000:
                 raise HTTPException(status_code=400, detail="Stake must be more than 0.")
             slip["stake"] = round(stake, 2)
+        if "book" in body:
+            if body.get("book") not in _MT_BOOKS:
+                raise HTTPException(status_code=400, detail="Choose a sportsbook from the list.")
+            slip["book"] = body["book"]
         if "odds" in body:
             odds = _mt_num(body.get("odds"), 0)
             if abs(odds) < 100:
@@ -1898,6 +1942,10 @@ button.mpt-dot.mpt-dot{width:22px!important;height:22px!important;min-width:22px
 .mpt-sport .pl{font-size:1.45rem;font-weight:900}.mpt-sport .sm{font-size:.76rem;font-weight:700;color:#ffffff}
 @media (max-width:560px){.mpt-sports{grid-template-columns:repeat(2,minmax(0,1fr))}.mpt-sports .mpt-sport:first-child{grid-column:1/-1}}
 .mpt-bank{margin:0 0 14px}.mpt-bank .mpt-row{margin:10px 0 0}
+.mpt-books{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.mpt-book{display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:#1c1c1c;color:#ffffff;border:2px solid #444444;border-radius:10px;padding:8px 13px;font-weight:900;font-size:.85rem;cursor:pointer;font-family:inherit}
+.mpt-book small{font-size:.74rem;font-weight:800;color:#c29530}
+.mpt-book:hover,.mpt-book.on{border-color:#c29530}.mpt-book.on{background:#2a2414}
 .mpt-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:22px;z-index:100700;background:#c29530;color:#111111;font-weight:900;padding:11px 18px;border-radius:10px;max-width:90vw}
 </style>
 <style>
@@ -1911,7 +1959,7 @@ _HUB_TRACKER_BODY = r"""
 <div style="max-width:1150px;margin:0 auto;padding:100px 12px 50px"><div class="mpt-box" id="mptBox"></div></div>
 <script>
 (function(){
-var D=null,TAB='dash',FROM='',TO='',SPT='',GRP='day',MONTH='',DAY='',SHOWN=60;
+var D=null,TAB='dash',FROM='',TO='',SPT='',BK='',GRP='day',MONTH='',DAY='',SHOWN=60;
 function $(id){return document.getElementById(id);}
 function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function money(v){var n=Number(v)||0;return (n<0?'-$':'$')+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -1938,45 +1986,80 @@ function load(){return api('/api/tracker').then(function(j){D=j;});}
 
 /* ── bank ── */
 var PCT={1:1.5,2:1,3:0.5,4:0.4,5:0.25},RISK={safe:0.5,standard:1,aggressive:2};
-function bankNow(){
-  var b=D&&D.bank;if(!b)return null;
+var BOOKS=['bet365','DraftKings','FanDuel','BetMGM','Caesars','theScore','bet99','BetRivers','Bally Bet','Other'];
+function bookOf(name){
+  var k=String(name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  var m=[['bet365','bet365'],['draftkings','DraftKings'],['fanduel','FanDuel'],['betmgm','BetMGM'],['caesars','Caesars'],['williamhill','Caesars'],['thescore','theScore'],['espnbet','theScore'],['bet99','bet99'],['betrivers','BetRivers'],['bally','Bally Bet']];
+  for(var i=0;i<m.length;i++)if(k.indexOf(m[i][0])===0)return m[i][1];
+  return 'Other';
+}
+function inBook(s){return !BK||s.book===BK;}
+function bankNow(book){
+  var b=D&&D.banks&&D.banks[book];if(!b)return null;
   var net=0,pend=0;
   (D.slips||[]).forEach(function(s){
-    if(s.date<b.from)return;
+    if(s.book!==book||s.date<b.from)return;
     if(s.result==='PENDING'||s.profit==null)pend+=s.stake;else net+=s.profit;
   });
   return {start:b.start,from:b.from,risk:b.risk||'standard',net:net,pending:pend,now:b.start+net,free:b.start+net-pend};
 }
 function pctFor(n,risk){return PCT[Math.min(5,Math.max(1,n))]*RISK[risk||'standard'];}
-function recStake(n){
-  var b=bankNow();if(!b||b.now<=0)return null;
+function recStake(n,book){
+  var b=bankNow(book);if(!b||b.now<=0)return null;
   return Math.max(1,Math.round(b.now*pctFor(n,b.risk))/100);
 }
+function myBooks(){return BOOKS.filter(function(k){return D.banks&&D.banks[k];});}
+function bankTotal(){
+  var t={start:0,net:0,pending:0,now:0,free:0};
+  myBooks().forEach(function(k){var b=bankNow(k);t.start+=b.start;t.net+=b.net;t.pending+=b.pending;t.now+=b.now;t.free+=b.free;});
+  return t;
+}
+function bookBar(){
+  return '<div class="mpt-books">'+[''].concat(BOOKS).map(function(k){
+    var b=k?bankNow(k):null,sub=k?(b?money(b.now):'No bank yet'):(myBooks().length?money(bankTotal().now):'Every bet');
+    return '<button type="button" class="mpt-book'+(BK===k?' on':'')+'" aria-pressed="'+(BK===k)+'" onclick="mptSet(\'book\',\''+k+'\')">'+(k||'All Books')+'<small>'+sub+'</small></button>';
+  }).join('')+'</div>';
+}
+function bankTiles(b){
+  return '<div class="mpt-tiles">'
+    +tile('Current bank',money(b.now),'Started with '+money(b.start),cl(b.net))
+    +tile('Profit since start',sgn(b.net),(b.from?'Since '+esc(b.from)+' &middot; ':'')+(b.start?(b.net>0?'+':'')+(b.net/b.start*100).toFixed(1)+'%':''),cl(b.net))
+    +tile('In play',money(b.pending),'Pending bets')
+    +tile('Available',money(b.free),'Bank less pending')
+    +'</div>';
+}
 function bankPanel(){
-  var b=bankNow();
-  var h='<div class="mpt-card mpt-bank"><h4>&#127974; My Bank</h4>';
+  var h='<div class="mpt-card mpt-bank"><h4>&#127974; '+(BK?esc(BK)+' Bank':'My Banks &middot; All Books')+'</h4>';
+  if(!BK){
+    var mine=myBooks();
+    if(!mine.length)return h+'<div>Tap a sportsbook above to enter your starting bank for it. Do this for each book you use.</div></div>';
+    h+=bankTiles(bankTotal())+'<div style="overflow-x:auto;margin-top:12px"><table class="mpt-perf"><tr><th>Sportsbook</th><th>Started</th><th>Current</th><th>Profit</th><th>In play</th><th>Bet per single</th></tr>';
+    mine.forEach(function(k){var b=bankNow(k),r=recStake(1,k);
+      h+='<tr><td><button type="button" class="mpt-btn" onclick="mptSet(\'book\',\''+k+'\')">'+k+'</button></td><td>'+money(b.start)+'</td><td>'+money(b.now)+'</td><td class="'+cl(b.net)+'">'+sgn(b.net)+'</td><td>'+money(b.pending)+'</td><td>'+(r==null?'-':money(r))+'</td></tr>';});
+    h+='</table></div>';
+    var loose=(D.slips||[]).filter(function(s){return mine.indexOf(s.book)<0;}).length;
+    if(loose)h+='<div style="color:#c29530;font-size:.78rem;font-weight:800;margin-top:8px">'+loose+' bet'+(loose===1?' is':'s are')+' at a book with no bank saved, so not counted above.</div>';
+    return h+'</div>';
+  }
+  var b=bankNow(BK);
   function inputs(start,from,risk,label){
     return '<div class="mpt-row"><label>Starting bank ($)<input type="number" min="1" step="1" id="mptBankStart" value="'+start+'" style="width:140px"></label>'
       +'<label>Start date<input type="date" id="mptBankFrom" value="'+from+'"></label>'
       +'<label>Bet size style<select id="mptBankRisk">'+['safe|Safe (half size)','standard|Standard','aggressive|Aggressive (double)'].map(function(o){var p=o.split('|');return '<option value="'+p[0]+'"'+(risk===p[0]?' selected':'')+'>'+p[1]+'</option>';}).join('')+'</select></label>'
-      +'<button type="button" class="mpt-btn gold" onclick="mptBankSave()">'+label+'</button></div>';
+      +'<button type="button" class="mpt-btn gold" onclick="mptBankSave()">'+label+'</button>'
+      +(b?'<button type="button" class="mpt-btn" onclick="mptBankRemove()">Remove this bank</button>':'')+'</div>';
   }
-  if(!b)return h+'<div>Enter your starting bank to see your running balance and how much to bet on each ticket.</div>'+inputs('',D.today,'standard','Save my bank')+'</div>';
-  h+='<div class="mpt-tiles">'
-    +tile('Current bank',money(b.now),'Started with '+money(b.start),cl(b.net))
-    +tile('Profit since start',sgn(b.net),'Since '+esc(b.from)+(b.start?' &middot; '+(b.net>0?'+':'')+(b.net/b.start*100).toFixed(1)+'%':''),cl(b.net))
-    +tile('In play',money(b.pending),'Pending bets')
-    +tile('Available',money(b.free),'Bank less pending')
-    +'</div><h4 style="margin-top:14px">Recommended bet size</h4><div style="overflow-x:auto"><table class="mpt-perf"><tr><th>Ticket</th><th>% of bank</th><th>Bet</th></tr>';
+  if(!b)return h+'<div>Enter your starting bank at '+esc(BK)+' to see its running balance and how much to bet on each ticket.</div>'+inputs('',D.today,'standard','Save '+esc(BK)+' bank')+'</div>';
+  h+=bankTiles(b)+'<h4 style="margin-top:14px">Recommended bet size</h4><div style="overflow-x:auto"><table class="mpt-perf"><tr><th>Ticket</th><th>% of bank</th><th>Bet</th></tr>';
   [1,2,3,4,5].forEach(function(n){
-    var s=recStake(n);
+    var s=recStake(n,BK);
     h+='<tr><td>'+(n===1?'Single':n+'-leg parlay'+(n===5?' or more':''))+'</td><td>'+(Math.round(pctFor(n,b.risk)*100)/100)+'%</td><td>'+(s==null?'-':money(s))+'</td></tr>';
   });
   return h+'</table></div>'+inputs(b.start,esc(b.from),b.risk,'Update bank')+'</div>';
 }
 var SPORTS=[['','All Sports','&#127942;'],['NHL','Hockey','&#127954;'],['NBA','Basketball','&#127936;'],['NFL','Football','&#127944;'],['MLB','Baseball','&#9918;']];
 function sportCards(){
-  var all=(D.slips||[]).filter(function(s){return (!FROM||s.date>=FROM)&&(!TO||s.date<=TO);});
+  var all=(D.slips||[]).filter(function(s){return inBook(s)&&(!FROM||s.date>=FROM)&&(!TO||s.date<=TO);});
   return '<div class="mpt-sports">'+SPORTS.map(function(p){
     var a=all.filter(function(s){return !p[0]||s.legs.some(function(l){return l.sport===p[0];});}),r=stats(a),n=r.w+r.l;
     return '<button type="button" class="mpt-sport'+(SPT===p[0]?' on':'')+'" aria-pressed="'+(SPT===p[0])+'" onclick="mptSet(\'sport\',\''+p[0]+'\')">'
@@ -1988,7 +2071,7 @@ function sportCards(){
 
 /* ── tracker screen ── */
 function list(){return (D.slips||[]).filter(function(s){
-  return (!FROM||s.date>=FROM)&&(!TO||s.date<=TO)&&(!SPT||s.legs.some(function(l){return l.sport===SPT;}));}).sort(function(x,y){return x.date<y.date?1:x.date>y.date?-1:0;});}
+  return inBook(s)&&(!FROM||s.date>=FROM)&&(!TO||s.date<=TO)&&(!SPT||s.legs.some(function(l){return l.sport===SPT;}));}).sort(function(x,y){return x.date<y.date?1:x.date>y.date?-1:0;});}
 function stats(a){
   var r={w:0,l:0,p:0,pe:0,net:0,risk:0,pending:0,today:0,units:0,odds:0,no:0,stake:0};
   a.forEach(function(s){
@@ -2053,10 +2136,10 @@ function analytics(a){
 }
 function tag(r){return '<span class="mpt-tag '+(r==='WIN'?'mpt-up':r==='LOSS'?'mpt-dn':'')+'">'+r+'</span>';}
 function bet(s){
-  return '<div class="mpt-bet"><div class="h"><span>'+s.date+' &middot; '+(s.legs.length>1?s.legs.length+'-leg parlay':'Single')+' &middot; '+am(s.odds)+' &middot; '+money(s.stake)+'</span><span>'+tag(s.result)+(s.profit!=null&&s.result!=='PENDING'?' <span class="'+cl(s.profit)+'">'+sgn(s.profit)+'</span>':'')+'</span></div>'
+  return '<div class="mpt-bet"><div class="h"><span>'+s.date+' &middot; '+(s.legs.length>1?s.legs.length+'-leg parlay':'Single')+' &middot; '+esc(s.book)+' &middot; '+am(s.odds)+' &middot; '+money(s.stake)+'</span><span>'+tag(s.result)+(s.profit!=null&&s.result!=='PENDING'?' <span class="'+cl(s.profit)+'">'+sgn(s.profit)+'</span>':'')+'</span></div>'
     +(s.source?'<div style="font-size:.72rem;color:#c29530;font-weight:700;margin:3px 0">'+esc(s.source)+'</div>':'')
     +s.legs.map(function(l){return '<div class="mpt-leg">'+(window.mpaPlBtn?window.mpaPlBtn(l):'<b>'+esc(l.name)+'</b>')+' '+esc(l.sport)+(l.team?' &middot; '+esc(l.team)+(l.opp?' vs '+esc(l.opp):''):'')+' &mdash; '+esc([l.side,l.line==null?'':l.line,l.market].join(' ').trim())+' &middot; '+am(l.odds)+(l.book?' '+esc(l.book):'')+' '+(l.result!=='PENDING'?tag(l.result)+(l.actual!=null?' actual '+l.actual:''):'')+'</div>';}).join('')
-    +'<div class="mpt-acts">'+['WIN','LOSS','PUSH'].map(function(r){return '<button type="button" class="mpt-btn" onclick="mptMark(\''+s.id+'\',\''+r+'\')">Mark '+r.toLowerCase()+'</button>';}).join('')
+    +'<div class="mpt-acts"><select aria-label="Sportsbook" onchange="mptBook(\''+s.id+'\',this.value)">'+BOOKS.map(function(k){return '<option'+(s.book===k?' selected':'')+'>'+k+'</option>';}).join('')+'</select>'+['WIN','LOSS','PUSH'].map(function(r){return '<button type="button" class="mpt-btn" onclick="mptMark(\''+s.id+'\',\''+r+'\')">Mark '+r.toLowerCase()+'</button>';}).join('')
     +(s.manual?'<button type="button" class="mpt-btn" onclick="mptMark(\''+s.id+'\',\'PENDING\')">Auto grade</button>':'')
     +'<button type="button" class="mpt-btn" onclick="mptEdit(\''+s.id+'\')">Edit stake / odds</button>'
     +'<button type="button" class="mpt-btn" onclick="mptDel(\''+s.id+'\')">Delete</button></div></div>';
@@ -2082,7 +2165,7 @@ function render(){
   var box=$('mptBox');
   var h='<div class="mpt-top"><div class="mpt-title">My Bet <b>Tracker</b></div><a class="mpt-btn" href="/dashboard">&#8592; Dashboard</a></div>';
   if(!D){box.innerHTML=h+'<div class="mpt-card">Loading your tracker...</div>';return;}
-  h+=sportCards()+bankPanel();
+  h+=bookBar()+sportCards()+bankPanel();
   h+='<div class="mpt-tabs">'+['dash|Dashboard','cal|Calendar View','hist|Bet History'].map(function(t){var p=t.split('|');return '<button type="button" class="mpt-btn'+(TAB===p[0]?' gold':'')+'" onclick="mptSet(\'tab\',\''+p[0]+'\')">'+p[1]+'</button>';}).join('')+'</div>';
   h+='<div class="mpt-row"><label>Start date<input type="date" value="'+FROM+'" onchange="mptSet(\'from\',this.value)"></label><label>End date<input type="date" value="'+TO+'" onchange="mptSet(\'to\',this.value)"></label>'
     +'<label>My unit size ($)<input type="number" min="1" step="1" value="'+D.unit+'" style="width:110px" onchange="mptUnit(this.value)"></label>'
@@ -2094,7 +2177,7 @@ function render(){
   box.innerHTML=h;
 }
 function fail(e){toast(e.message||'Something went wrong.');}
-window.mptSet=function(k,v){if(k==='tab'){TAB=v;SHOWN=60;}else if(k==='from')FROM=v;else if(k==='to')TO=v;else if(k==='sport')SPT=v;else if(k==='grp')GRP=v;else if(k==='day')DAY=v;render();};
+window.mptSet=function(k,v){if(k==='tab'){TAB=v;SHOWN=60;}else if(k==='from')FROM=v;else if(k==='to')TO=v;else if(k==='sport')SPT=v;else if(k==='book')BK=v;else if(k==='grp')GRP=v;else if(k==='day')DAY=v;render();};
 window.mptMore=function(){SHOWN+=60;render();};
 window.mptMonth=function(n){var d=new Date(+MONTH.slice(0,4),+MONTH.slice(5,7)-1+n,1);MONTH=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2);DAY='';render();};
 function change(body){return api('/api/tracker/update',body).then(load).then(render).catch(fail);}
@@ -2102,8 +2185,10 @@ window.mptUnit=function(v){change({unit:v});};
 window.mptBankSave=function(){
   var v=Number($('mptBankStart').value);
   if(!(v>0)){toast('Enter your starting bank first.');return;}
-  change({bank:{start:v,from:$('mptBankFrom').value,risk:$('mptBankRisk').value}});
+  change({bank:{book:BK,start:v,from:$('mptBankFrom').value,risk:$('mptBankRisk').value}});
 };
+window.mptBankRemove=function(){if(confirm('Remove the '+BK+' bank? Your bets stay in the tracker.'))change({bank:{book:BK,remove:true}});};
+window.mptBook=function(id,v){change({id:id,book:v});};
 window.mptMark=function(id,r){change({id:id,result:r});};
 window.mptDel=function(id){if(confirm('Delete this bet from your tracker?'))change({id:id,delete:true});};
 window.mptEdit=function(id){var s=D.slips.filter(function(x){return x.id===id;})[0];if(!s)return;
@@ -2126,7 +2211,7 @@ _HUB_STRIP = r"""
   </div>
 <script>
 (function(){
-var D=null,TAB='dash',FROM='',TO='',SPT='',GRP='day',MONTH='',DAY='',SHOWN=60;
+var D=null,TAB='dash',FROM='',TO='',SPT='',BK='',GRP='day',MONTH='',DAY='',SHOWN=60;
 function $(id){return document.getElementById(id);}
 function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function money(v){var n=Number(v)||0;return (n<0?'-$':'$')+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -2153,45 +2238,80 @@ function load(){return api('/api/tracker').then(function(j){D=j;});}
 
 /* ── bank ── */
 var PCT={1:1.5,2:1,3:0.5,4:0.4,5:0.25},RISK={safe:0.5,standard:1,aggressive:2};
-function bankNow(){
-  var b=D&&D.bank;if(!b)return null;
+var BOOKS=['bet365','DraftKings','FanDuel','BetMGM','Caesars','theScore','bet99','BetRivers','Bally Bet','Other'];
+function bookOf(name){
+  var k=String(name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  var m=[['bet365','bet365'],['draftkings','DraftKings'],['fanduel','FanDuel'],['betmgm','BetMGM'],['caesars','Caesars'],['williamhill','Caesars'],['thescore','theScore'],['espnbet','theScore'],['bet99','bet99'],['betrivers','BetRivers'],['bally','Bally Bet']];
+  for(var i=0;i<m.length;i++)if(k.indexOf(m[i][0])===0)return m[i][1];
+  return 'Other';
+}
+function inBook(s){return !BK||s.book===BK;}
+function bankNow(book){
+  var b=D&&D.banks&&D.banks[book];if(!b)return null;
   var net=0,pend=0;
   (D.slips||[]).forEach(function(s){
-    if(s.date<b.from)return;
+    if(s.book!==book||s.date<b.from)return;
     if(s.result==='PENDING'||s.profit==null)pend+=s.stake;else net+=s.profit;
   });
   return {start:b.start,from:b.from,risk:b.risk||'standard',net:net,pending:pend,now:b.start+net,free:b.start+net-pend};
 }
 function pctFor(n,risk){return PCT[Math.min(5,Math.max(1,n))]*RISK[risk||'standard'];}
-function recStake(n){
-  var b=bankNow();if(!b||b.now<=0)return null;
+function recStake(n,book){
+  var b=bankNow(book);if(!b||b.now<=0)return null;
   return Math.max(1,Math.round(b.now*pctFor(n,b.risk))/100);
 }
+function myBooks(){return BOOKS.filter(function(k){return D.banks&&D.banks[k];});}
+function bankTotal(){
+  var t={start:0,net:0,pending:0,now:0,free:0};
+  myBooks().forEach(function(k){var b=bankNow(k);t.start+=b.start;t.net+=b.net;t.pending+=b.pending;t.now+=b.now;t.free+=b.free;});
+  return t;
+}
+function bookBar(){
+  return '<div class="mpt-books">'+[''].concat(BOOKS).map(function(k){
+    var b=k?bankNow(k):null,sub=k?(b?money(b.now):'No bank yet'):(myBooks().length?money(bankTotal().now):'Every bet');
+    return '<button type="button" class="mpt-book'+(BK===k?' on':'')+'" aria-pressed="'+(BK===k)+'" onclick="mptSet(\'book\',\''+k+'\')">'+(k||'All Books')+'<small>'+sub+'</small></button>';
+  }).join('')+'</div>';
+}
+function bankTiles(b){
+  return '<div class="mpt-tiles">'
+    +tile('Current bank',money(b.now),'Started with '+money(b.start),cl(b.net))
+    +tile('Profit since start',sgn(b.net),(b.from?'Since '+esc(b.from)+' &middot; ':'')+(b.start?(b.net>0?'+':'')+(b.net/b.start*100).toFixed(1)+'%':''),cl(b.net))
+    +tile('In play',money(b.pending),'Pending bets')
+    +tile('Available',money(b.free),'Bank less pending')
+    +'</div>';
+}
 function bankPanel(){
-  var b=bankNow();
-  var h='<div class="mpt-card mpt-bank"><h4>&#127974; My Bank</h4>';
+  var h='<div class="mpt-card mpt-bank"><h4>&#127974; '+(BK?esc(BK)+' Bank':'My Banks &middot; All Books')+'</h4>';
+  if(!BK){
+    var mine=myBooks();
+    if(!mine.length)return h+'<div>Tap a sportsbook above to enter your starting bank for it. Do this for each book you use.</div></div>';
+    h+=bankTiles(bankTotal())+'<div style="overflow-x:auto;margin-top:12px"><table class="mpt-perf"><tr><th>Sportsbook</th><th>Started</th><th>Current</th><th>Profit</th><th>In play</th><th>Bet per single</th></tr>';
+    mine.forEach(function(k){var b=bankNow(k),r=recStake(1,k);
+      h+='<tr><td><button type="button" class="mpt-btn" onclick="mptSet(\'book\',\''+k+'\')">'+k+'</button></td><td>'+money(b.start)+'</td><td>'+money(b.now)+'</td><td class="'+cl(b.net)+'">'+sgn(b.net)+'</td><td>'+money(b.pending)+'</td><td>'+(r==null?'-':money(r))+'</td></tr>';});
+    h+='</table></div>';
+    var loose=(D.slips||[]).filter(function(s){return mine.indexOf(s.book)<0;}).length;
+    if(loose)h+='<div style="color:#c29530;font-size:.78rem;font-weight:800;margin-top:8px">'+loose+' bet'+(loose===1?' is':'s are')+' at a book with no bank saved, so not counted above.</div>';
+    return h+'</div>';
+  }
+  var b=bankNow(BK);
   function inputs(start,from,risk,label){
     return '<div class="mpt-row"><label>Starting bank ($)<input type="number" min="1" step="1" id="mptBankStart" value="'+start+'" style="width:140px"></label>'
       +'<label>Start date<input type="date" id="mptBankFrom" value="'+from+'"></label>'
       +'<label>Bet size style<select id="mptBankRisk">'+['safe|Safe (half size)','standard|Standard','aggressive|Aggressive (double)'].map(function(o){var p=o.split('|');return '<option value="'+p[0]+'"'+(risk===p[0]?' selected':'')+'>'+p[1]+'</option>';}).join('')+'</select></label>'
-      +'<button type="button" class="mpt-btn gold" onclick="mptBankSave()">'+label+'</button></div>';
+      +'<button type="button" class="mpt-btn gold" onclick="mptBankSave()">'+label+'</button>'
+      +(b?'<button type="button" class="mpt-btn" onclick="mptBankRemove()">Remove this bank</button>':'')+'</div>';
   }
-  if(!b)return h+'<div>Enter your starting bank to see your running balance and how much to bet on each ticket.</div>'+inputs('',D.today,'standard','Save my bank')+'</div>';
-  h+='<div class="mpt-tiles">'
-    +tile('Current bank',money(b.now),'Started with '+money(b.start),cl(b.net))
-    +tile('Profit since start',sgn(b.net),'Since '+esc(b.from)+(b.start?' &middot; '+(b.net>0?'+':'')+(b.net/b.start*100).toFixed(1)+'%':''),cl(b.net))
-    +tile('In play',money(b.pending),'Pending bets')
-    +tile('Available',money(b.free),'Bank less pending')
-    +'</div><h4 style="margin-top:14px">Recommended bet size</h4><div style="overflow-x:auto"><table class="mpt-perf"><tr><th>Ticket</th><th>% of bank</th><th>Bet</th></tr>';
+  if(!b)return h+'<div>Enter your starting bank at '+esc(BK)+' to see its running balance and how much to bet on each ticket.</div>'+inputs('',D.today,'standard','Save '+esc(BK)+' bank')+'</div>';
+  h+=bankTiles(b)+'<h4 style="margin-top:14px">Recommended bet size</h4><div style="overflow-x:auto"><table class="mpt-perf"><tr><th>Ticket</th><th>% of bank</th><th>Bet</th></tr>';
   [1,2,3,4,5].forEach(function(n){
-    var s=recStake(n);
+    var s=recStake(n,BK);
     h+='<tr><td>'+(n===1?'Single':n+'-leg parlay'+(n===5?' or more':''))+'</td><td>'+(Math.round(pctFor(n,b.risk)*100)/100)+'%</td><td>'+(s==null?'-':money(s))+'</td></tr>';
   });
   return h+'</table></div>'+inputs(b.start,esc(b.from),b.risk,'Update bank')+'</div>';
 }
 var SPORTS=[['','All Sports','&#127942;'],['NHL','Hockey','&#127954;'],['NBA','Basketball','&#127936;'],['NFL','Football','&#127944;'],['MLB','Baseball','&#9918;']];
 function sportCards(){
-  var all=(D.slips||[]).filter(function(s){return (!FROM||s.date>=FROM)&&(!TO||s.date<=TO);});
+  var all=(D.slips||[]).filter(function(s){return inBook(s)&&(!FROM||s.date>=FROM)&&(!TO||s.date<=TO);});
   return '<div class="mpt-sports">'+SPORTS.map(function(p){
     var a=all.filter(function(s){return !p[0]||s.legs.some(function(l){return l.sport===p[0];});}),r=stats(a),n=r.w+r.l;
     return '<button type="button" class="mpt-sport'+(SPT===p[0]?' on':'')+'" aria-pressed="'+(SPT===p[0])+'" onclick="mptSet(\'sport\',\''+p[0]+'\')">'
@@ -2215,7 +2335,7 @@ function stats(a){
 }
 
 window.mptSet=function(k,v){location.href='/tracker'+(v?'?sport='+v:'');};
-load().then(function(){var b=bankNow();$('mptStrip').innerHTML=(b?'<div class="mpt-card">&#127974; Current bank <b>'+money(b.now)+'</b> &middot; Bet per single <b>'+money(recStake(1)||0)+'</b></div>':'')+sportCards();}).catch(function(e){$('mptStrip').innerHTML='<div class="mpt-card">'+esc(e.message)+'</div>';});
+load().then(function(){var h='',mine=myBooks();if(mine.length){var t=bankTotal();h='<div class="mpt-card">&#127974; All books: current bank <b>'+money(t.now)+'</b>'+mine.map(function(k){return '<div style="margin-top:4px">'+k+': <b>'+money(bankNow(k).now)+'</b> &middot; Bet per single <b>'+money(recStake(1,k)||0)+'</b></div>';}).join('')+'</div>';}$('mptStrip').innerHTML=h+sportCards();}).catch(function(e){$('mptStrip').innerHTML='<div class="mpt-card">'+esc(e.message)+'</div>';});
 })();
 </script>
 """
