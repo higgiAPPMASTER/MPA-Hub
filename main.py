@@ -1596,90 +1596,228 @@ async def dashboard(request: Request):
 # ═══ HUB BET TRACKER ═══
 # One screen for every sport. The saved bets live with the four apps' shared tracker,
 # so the hub asks an app for them using the signed-in member's own token.
-def _hub_tracker_auths(email):
-    """The member's token; the owner also has bets saved through the admin link."""
-    auths = [({"Authorization": "Bearer " + make_app_token(email)}, {})]
-    secret = os.environ.get("INTERNAL_API_TOKEN", "")
-    if secret and ADMIN_EMAIL and email == ADMIN_EMAIL:
-        auths.append(({}, {"admin": secret}))
-    return auths
+import asyncio
+import hashlib as _mt_hash
+import httpx
+from datetime import datetime as _mt_dt
+from zoneinfo import ZoneInfo as _mt_Zone
+from fastapi import HTTPException
+_mt_os = os
+_MT_APP = "mpa_tracker"
+_MT_DONE = ("WIN", "LOSS", "PUSH", "VOID")
 
 
-async def _hub_tracker_call(method, path, auth, body=None, params=None, timeout=45):
-    """Ask one app; if it is unavailable try the next (all four share the same bets)."""
-    import httpx
-    headers, query = auth
-    last = (503, {"detail": "Your tracker could not be reached. Please try again."})
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        for sport in ("NHL", "NBA", "NFL", "MLB"):
-            try:
-                r = await client.request(method, SPORT_APPS[sport] + path, headers=headers,
-                                         params={**query, **(params or {})}, json=body)
-                data = r.json()
-            except httpx.ConnectError:
-                continue
-            except Exception:
-                if method == "GET":
-                    continue
-                break
-            if r.status_code < 500:
-                return r.status_code, data
-            last = (r.status_code, data)
-            if method != "GET":
-                break
-    return last
+def _mt_today():
+    return _mt_dt.now(_mt_Zone("America/Toronto")).date().isoformat()
 
 
-def _hub_member(request):
-    email = get_user(request)
-    return email or ""
+def _mt_sb():
+    url = _mt_os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    key = _mt_os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
+    if not url or not key:
+        raise HTTPException(status_code=503, detail="Tracker storage is not set up.")
+    return url + "/rest/v1/mpa_track_ledger", {"apikey": key, "Authorization": "Bearer " + key}
+
+
+def _mt_call(method, **kw):
+    url, headers = _mt_sb()
+    headers.update(kw.pop("extra", {}))
+    try:
+        r = httpx.request(method, url, headers=headers, timeout=20, **kw)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Your tracker could not be reached. Please try again.")
+    if r.status_code >= 300:
+        raise HTTPException(status_code=503, detail="Your tracker could not be saved or loaded. Please try again.")
+    return r
+
+
+def _mt_rows(user):
+    out, offset = [], 0
+    while True:
+        rows = _mt_call("GET", params={"app": "eq." + _MT_APP, "category": "like." + user + ":*",
+                                       "select": "date,category,detail", "order": "date.desc,category.asc",
+                                       "limit": "1000", "offset": str(offset)}).json()
+        out.extend(rows)
+        if len(rows) < 1000:
+            return out
+        offset += 1000
+
+
+def _mt_save(user, slips):
+    if not slips:
+        return
+    rows = [{"app": _MT_APP, "date": s["date"], "category": user + ":" + s["id"], "side": "ALL",
+             "wins": 0, "losses": 0, "locked": False, "detail": s} for s in slips]
+    _mt_call("POST", params={"on_conflict": "app,date,category,side"}, json=rows,
+             extra={"Prefer": "resolution=merge-duplicates,return=minimal"})
+
+
+def _mt_slips(user):
+    return [r["detail"] for r in _mt_rows(user)
+            if isinstance(r.get("detail"), dict) and r["detail"].get("legs")]
+
+
+def _mt_unit(user):
+    rows = _mt_call("GET", params={"app": "eq." + _MT_APP, "category": "eq." + user + ":__unit",
+                                   "select": "detail", "limit": "1"}).json()
+    try:
+        return float(rows[0]["detail"]["unit"])
+    except Exception:
+        return 10.0
+
+
+def _mt_dec(o):
+    return 1 + (o / 100.0 if o > 0 else 100.0 / abs(o))
+
+
+def _mt_amer(d):
+    return int(round((d - 1) * 100)) if d >= 2 else int(round(-100 / (d - 1)))
+
+
+def _mt_num(v, default=None):
+    try:
+        n = float(v)
+        return default if n != n or n in (float("inf"), float("-inf")) else n
+    except Exception:
+        return default
+
+
+def _mt_settle(slip):
+    """Ticket result from its legs. A hand-set result always wins."""
+    if slip.get("manual"):
+        res = slip.get("result") or "PENDING"
+        payout = slip.get("odds")
+    else:
+        results = [l.get("result") for l in slip["legs"]]
+        payout = slip.get("odds")
+        if "LOSS" in results:
+            res = "LOSS"
+        elif any(r not in _MT_DONE for r in results):
+            res = "PENDING"
+        elif all(r in ("PUSH", "VOID") for r in results):
+            res = "PUSH"
+        else:
+            res = "WIN"
+            dropped = [l for l in slip["legs"] if l.get("result") in ("PUSH", "VOID")]
+            # a pushed leg comes out of the parlay price
+            if dropped and payout and all(l.get("odds") for l in dropped):
+                d = _mt_dec(payout)
+                for l in dropped:
+                    d /= _mt_dec(l["odds"])
+                payout = _mt_amer(d) if d > 1.0001 else payout
+    stake, profit = float(slip.get("stake") or 0), None
+    if res == "LOSS":
+        profit = -stake
+    elif res in ("PUSH", "VOID"):
+        profit = 0.0
+    elif res == "WIN" and payout:
+        profit = stake * (_mt_dec(payout) - 1)
+    slip["result"] = res
+    slip["profit"] = None if profit is None else round(profit, 2)
+    return slip
+
+
+def _hub_keys(request):
+    """The signed-in member's tracker key; the owner also has bets saved through the admin link."""
+    email = (get_user(request) or "").strip().lower()
+    if not email:
+        raise HTTPException(status_code=401, detail="Please log in again.")
+    who = [email] + (["__admin__"] if is_admin(request) else [])
+    return ["u:" + _mt_hash.sha256(w.encode()).hexdigest()[:32] for w in who]
 
 
 @app.get("/api/tracker")
-async def hub_tracker_list(request: Request):
-    email = _hub_member(request)
-    if not email:
-        return JSONResponse({"detail": "Please log in again."}, status_code=401)
-    out = None
-    for i, auth in enumerate(_hub_tracker_auths(email)):
-        code, data = await _hub_tracker_call("GET", "/api/tracker", auth)
-        if code != 200:
-            return JSONResponse(data, status_code=502 if code in (401, 403) else code)
-        if out is None:
-            out = data
-        else:
-            seen = {s["id"] for s in out["slips"]}
-            out["slips"] += [dict(s, owner=True) for s in data["slips"] if s["id"] not in seen]
-    return JSONResponse(out, headers={"Cache-Control": "no-store"})
+def hub_tracker_list(request: Request):
+    keys = _hub_keys(request)
+    slips, seen = [], set()
+    for user in keys:
+        for s in _mt_slips(user):
+            if s["id"] not in seen:
+                seen.add(s["id"])
+                slips.append(s)
+    return JSONResponse({"slips": slips, "unit": _mt_unit(keys[0]), "today": _mt_today()},
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/tracker/update")
 async def hub_tracker_update(request: Request):
-    email = _hub_member(request)
-    if not email:
-        return JSONResponse({"detail": "Please log in again."}, status_code=401)
+    keys = _hub_keys(request)
     body = await request.json()
-    code, data = 404, {"detail": "That bet was not found."}
-    for auth in _hub_tracker_auths(email):
-        code, data = await _hub_tracker_call("POST", "/api/tracker/update", auth, body=body)
-        if code != 404:
-            break
-    return JSONResponse(data, status_code=502 if code in (401, 403) else code)
+    user = keys[0]
+    if "unit" not in body:
+        for key in keys:
+            if any(s["id"] == body.get("id") for s in await asyncio.to_thread(_mt_slips, key)):
+                user = key
+                break
+
+    def work():
+        if "unit" in body:
+            unit = _mt_num(body.get("unit"), 0)
+            if not 0 < unit <= 1000000:
+                raise HTTPException(status_code=400, detail="Unit size must be more than 0.")
+            _mt_call("POST", params={"on_conflict": "app,date,category,side"},
+                     json=[{"app": _MT_APP, "date": "2000-01-01", "category": user + ":__unit", "side": "ALL",
+                            "wins": 0, "losses": 0, "locked": False, "detail": {"unit": round(unit, 2)}}],
+                     extra={"Prefer": "resolution=merge-duplicates,return=minimal"})
+            return {"ok": True}
+        slip = next((s for s in _mt_slips(user) if s["id"] == body.get("id")), None)
+        if not slip:
+            raise HTTPException(status_code=404, detail="That bet was not found.")
+        if body.get("delete"):
+            _mt_call("DELETE", params={"app": "eq." + _MT_APP, "category": "eq." + user + ":" + slip["id"]})
+            return {"ok": True}
+        if "stake" in body:
+            stake = _mt_num(body.get("stake"), 0)
+            if not 0 < stake <= 1000000:
+                raise HTTPException(status_code=400, detail="Stake must be more than 0.")
+            slip["stake"] = round(stake, 2)
+        if "odds" in body:
+            odds = _mt_num(body.get("odds"), 0)
+            if abs(odds) < 100:
+                raise HTTPException(status_code=400, detail="Odds must look like -110 or +150.")
+            slip["odds"] = int(odds)
+        if "result" in body:
+            res = str(body.get("result") or "").upper()
+            slip["manual"] = res in _MT_DONE
+            slip["result"] = res if res in _MT_DONE else "PENDING"
+        _mt_save(user, [_mt_settle(slip)])
+        return {"ok": True}
+
+
+    return JSONResponse(await asyncio.to_thread(work))
 
 
 @app.post("/api/tracker/grade")
 async def hub_tracker_grade(request: Request):
-    email = _hub_member(request)
-    if not email:
-        return JSONResponse({"detail": "Please log in again."}, status_code=401)
-    graded, failed = 0, []
-    for auth in _hub_tracker_auths(email):
-        code, data = await _hub_tracker_call("POST", "/api/tracker/grade", auth, body={},
-                                             params={"everywhere": 1}, timeout=240)
-        if code != 200:
-            return JSONResponse({"detail": "Results could not be checked. Please try again."}, status_code=502)
-        graded += int(data.get("graded") or 0)
-        failed += [s for s in data.get("failed") or [] if s not in failed]
+    """Each sport app grades its own picks; ask any one that accepts the sign-in."""
+    keys = _hub_keys(request)
+    email = get_user(request)
+    auths = [({"Authorization": "Bearer " + make_app_token(email)}, {})]
+    secret = os.environ.get("INTERNAL_API_TOKEN", "")
+    if secret and len(keys) > 1:
+        auths.append(({}, {"admin": secret}))
+    graded, failed, accepted, refused = 0, [], 0, False
+    async with httpx.AsyncClient(timeout=240) as client:
+        for headers, query in auths:
+            for sport in ("NHL", "NBA", "NFL", "MLB"):
+                try:
+                    r = await client.post(SPORT_APPS[sport] + "/api/tracker/grade", headers=headers,
+                                          params={**query, "everywhere": 1}, json={})
+                    if r.status_code in (401, 403):
+                        refused = True
+                        continue
+                    r.raise_for_status()
+                    data = r.json()
+                except Exception:
+                    continue
+                accepted += 1
+                graded += int(data.get("graded") or 0)
+                failed += [s for s in data.get("failed") or [] if s not in failed]
+                break
+    if not accepted:
+        raise HTTPException(status_code=502, detail=(
+            "The sport apps did not accept the hub sign-in, so results could not be checked."
+            if refused else "Results could not be checked. Please try again."))
     return JSONResponse({"graded": graded, "failed": failed})
 
 
